@@ -219,6 +219,43 @@ class PlanDesign:
                         "radius": radius, "turn": getattr(e, "turn", 0)})
         return out
 
+    def curve_spans(self):
+        """[(PI index, start station, end station)] of every fitted curve (its spirals included)."""
+        if self.alignment is None:
+            return []
+        curved = [i for i in range(1, len(self.pis) - 1) if self.curves[i - 1] and abs(self.deflection(i)) > 1e-9]
+        spans, current = [], None
+        for e in self.elements():
+            if e["kind"] == "line":
+                if current is not None:
+                    spans.append(current)
+                    current = None
+                continue
+            current = [current[0], e["end"]] if current is not None else [e["start"], e["end"]]
+        if current is not None:
+            spans.append(current)
+        return [(i, a, b) for i, (a, b) in zip(curved, spans)]
+
+    def locate(self, x, y, tolerance):
+        """What is at (x, y) on the fitted alignment within ``tolerance``: ("curve", PI index, station),
+        ("tangent", index of the PI the leg ends at, station), or None."""
+        if self.alignment is None:
+            return None
+        step = max(min(tolerance / 2.0, self.alignment.length / 200.0), 0.05)
+        best = None
+        for px, py, s in self.alignment.points(step):
+            d = math.hypot(px - x, py - y)
+            if best is None or d < best[0]:
+                best = (d, s)
+        if best is None or best[0] > tolerance:
+            return None
+        station = best[1]
+        for i, a, b in self.curve_spans():
+            if a - 1e-6 <= station <= b + 1e-6:
+                return ("curve", i, station)
+        nearest = min(range(1, len(self.pis)), key=lambda k: _point_segment(x, y, self.pis[k - 1], self.pis[k]))
+        return ("tangent", nearest, station)
+
     def deflection(self, index):
         (x0, y0), (x1, y1), (x2, y2) = self.pis[index - 1], self.pis[index], self.pis[index + 1]
         a = math.atan2(y1 - y0, x1 - x0)

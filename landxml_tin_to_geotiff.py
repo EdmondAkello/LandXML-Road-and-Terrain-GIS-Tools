@@ -154,6 +154,10 @@ class LandXMLTinToGeoTIFFPlugin:
             self.viewer = ProfileViewerDock(self.iface, self.iface.mainWindow())
             self.viewer.design_panel.saved.connect(self._profile_saved)
             self.viewer.design_panel.saved.connect(lambda path, alignment, _p: self._record("profile", path, alignment))
+            self.viewer.design_panel.featureRequested.connect(
+                lambda alignment, feature: self.show_section_editor().add_suggested_feature(alignment, feature))
+            self.viewer.design_panel.nextStep.connect(
+                lambda path, alignment, profile: self.show_section_editor().open_design(path, alignment, profile))
             self._dock(self.viewer, Qt.DockWidgetArea.BottomDockWidgetArea, BOTTOM_DOCKS)
         reveal(self.viewer)
         return self.viewer
@@ -177,6 +181,7 @@ class LandXMLTinToGeoTIFFPlugin:
             self.section_editor.built.connect(lambda path, alignment: self._ensure_viewer().load(path, alignment))
             self.section_editor.design_profile.connect(lambda path, alignment: self._ensure_viewer().design(path, alignment))
             self.section_editor.built.connect(lambda path, alignment: self._record("corridor", path, alignment))
+            self.section_editor.next_step.connect(lambda path, alignment: self.show_workflow().reports_menu())
             self._dock(self.section_editor, Qt.DockWidgetArea.BottomDockWidgetArea, BOTTOM_DOCKS)
         reveal(self.section_editor)
         return self.section_editor

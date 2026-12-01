@@ -45,6 +45,8 @@ class ProfileChart(QWidget):
     designEdited = pyqtSignal()          # the profile being designed changed (drag, add, delete)
     pviSelected = pyqtSignal(object)     # index of the selected PVI, or None
     pviMenuRequested = pyqtSignal(int, object)   # PVI index, global position for a context menu
+    lineMenuRequested = pyqtSignal(float, float, object)   # station, level, global position: right-click on the design
+    designDragged = pyqtSignal(int)      # a PVI is being dragged (light updates only; designEdited follows on release)
 
     HANDLE = 9.0                         # pixels: how close a click must be to grab a PVI
 
@@ -216,7 +218,7 @@ class ProfileChart(QWidget):
         painter.save()
         painter.setClipRect(plot)
         width_limit = int(plot.width() * 2) + 10
-        if self.show_shading:
+        if self.show_shading and self._edit is None:     # cut/fill is redrawn when a drag ends
             for run in self.runs:
                 rows = self._thin(self._visible_rows(run, low, high), width_limit, lambda r: r["depth"] == 0.0)
                 self._shade(painter, rows, x, y)
@@ -226,6 +228,11 @@ class ProfileChart(QWidget):
                 pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
+            if line.get("editor") and self.editor is not None:      # drawn live from the design, at screen resolution
+                visible = self._editor_samples(low, high, int(plot.width()))
+                if len(visible) >= 2:
+                    painter.drawPolyline(QPolygonF([QPointF(x(s), y(z)) for s, z in visible]))
+                continue
             for part in line["parts"]:
                 visible = self._thin(self._visible(part, low, high), width_limit)
                 if len(visible) >= 2:
@@ -312,8 +319,26 @@ class ProfileChart(QWidget):
                     painter.drawPolygon(polygon)
                 segment = [row]
 
+    def _editor_samples(self, low, high, pixels):
+        """(station, level) of the design over the view, about one per pixel, with every PVI and curve end."""
+        pvis = self.editor.pvis
+        start, end = max(low, pvis[0][0]), min(high, pvis[-1][0])
+        if end <= start:
+            return []
+        count = max(min(pixels, 4000), 50)
+        step = (end - start) / count
+        stations = {start + k * step for k in range(count + 1)}
+        for c in self.editor.curves():
+            for s in (c["start"], c["station"], c["end"]):
+                if start <= s <= end:
+                    stations.add(s)
+        stations.update(p[0] for p in pvis if start <= p[0] <= end)
+        profile = self.editor.profile()
+        return [(s, profile.elevation(s)) for s in sorted(stations)]
+
     def _render_editor(self, painter, plot, low, high, x, y, metrics):
-        """The design's tangents (dashed), curve extents, grades, K values and PVI handles."""
+        """The design's tangents (dashed), curve extents, grades, K values and PVI handles. Labels are left out where
+        they would overlap (a dense design zoomed out)."""
         pvis = self.editor.pvis
         painter.setPen(QPen(QColor("#8a5a00"), 1, Qt.PenStyle.DashLine))
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -328,25 +353,35 @@ class ProfileChart(QWidget):
             mx, my = (x(s0) + x(s1)) / 2, (y(z0) + y(z1)) / 2
             painter.setPen(label_pen)
             painter.drawText(QPointF(mx - metrics.horizontalAdvance(text) / 2, my - 7), text)
+        visible = [i for i, p in enumerate(pvis) if low <= p[0] <= high]
+        dense = len(visible) > max(plot.width() / 14.0, 2)
         for curve in self.editor.curves():                               # curve extents and K
             if not low <= curve["station"] <= high:
                 continue
-            z = pvis[curve["index"]][1]
+            i = curve["index"]
+            z = pvis[i][1]
+            room = min(x(pvis[i][0]) - x(pvis[i - 1][0]), x(pvis[i + 1][0]) - x(pvis[i][0]))
+            if i == self.selected_pvi and curve["length"]:                  # the selected curve, highlighted
+                painter.setPen(QPen(QColor(217, 119, 6, 110), 7))
+                part = [(s, self.editor.level(s)) for s in
+                        [curve["start"] + k * curve["length"] / 24.0 for k in range(25)]]
+                painter.drawPolyline(QPolygonF([QPointF(x(s), y(v)) for s, v in part]))
             if curve["length"]:
                 painter.setPen(QPen(QColor("#8a5a00"), 1.2))
                 for s in (curve["start"], curve["end"]):
                     level = self.editor.level(s)
                     painter.drawLine(QPointF(x(s), y(level) - 5), QPointF(x(s), y(level) + 5))
+            if (dense or room < 70) and i != self.selected_pvi:
+                continue
             text = f"K {curve['k']:.1f}" if curve["k"] else "no curve"
             painter.setPen(label_pen)
             painter.drawText(QPointF(x(curve["station"]) + 8, y(z) + (16 if curve["kind"] == "sag" else -10)), text)
-        for i, (s, z, _l) in enumerate(pvis):                            # handles
-            if not low <= s <= high:
-                continue
+        for i in visible:                                                # handles
+            s, z, _l = pvis[i]
             chosen = i == self.selected_pvi
             painter.setPen(QPen(QColor("#ffffff" if chosen else "#8a5a00"), 1.5))
             painter.setBrush(QBrush(QColor("#d97706" if chosen else "#ffffff")))
-            size = 6.0 if chosen else 4.5
+            size = 6.0 if chosen else (2.5 if dense else 4.5)
             painter.drawRect(QRectF(x(s) - size, y(z) - size, 2 * size, 2 * size))
 
     def _frame(self):
@@ -375,6 +410,22 @@ class ProfileChart(QWidget):
             if d <= self.HANDLE and (best is None or d < best[0]):
                 best = (d, i)
         return best[1] if best else None
+
+    def _on_line(self, point):
+        """(station, level, index of the curve under it or None) when ``point`` is on the design line, else None."""
+        if self.editor is None or self._view is None:
+            return None
+        plot, low, high, z0, z1 = self._frame()
+        if not plot.contains(point):
+            return None
+        s, _z = self._to_design(point)
+        if not self.editor.pvis[0][0] <= s <= self.editor.pvis[-1][0]:
+            return None
+        level = self.editor.level(s)
+        py = plot.top() + (z1 - level) / ((z1 - z0) or 1.0) * plot.height()
+        if abs(py - point.y()) > self.HANDLE:
+            return None
+        return s, level, self.editor.curve_at(s)
 
     def select_pvi(self, index):
         self.selected_pvi = index
@@ -501,7 +552,7 @@ class ProfileChart(QWidget):
                 self.editor.move(index, None if vertical_only else round(station, 1), round(level, 3))
             except ValueError:
                 pass
-            self.designEdited.emit()
+            self.designDragged.emit(index)
             self.update()
             return
         if self._drag is not None and self._view is not None:
@@ -509,6 +560,13 @@ class ProfileChart(QWidget):
             start_x, (low, high) = self._drag
             shift = (start_x - point.x()) / max(plot.width(), 1) * (high - low)
             self._pan_to(low + shift, high + shift)
+        if self.editor is not None and self._drag is None:              # what a click would do here
+            if self._pvi_at(point) is not None:
+                self.setCursor(Qt.CursorShape.SizeAllCursor)
+            elif self._on_line(point) is not None:
+                self.setCursor(Qt.CursorShape.PointingHandCursor)
+            else:
+                self.unsetCursor()
         station = self._station_at(point.x())
         plot, depth = self._layout(QRectF(self.rect()))
         bottom = depth.bottom() if depth is not None else plot.bottom()
@@ -544,6 +602,19 @@ class ProfileChart(QWidget):
             self._frozen_y = self._frame()[3:]
             self._edit = (index, self.editor.mark())
             return
+        on_line = self._on_line(_event_point(event)) if self.editor is not None else None
+        if on_line is not None and event.button() == Qt.MouseButton.RightButton:
+            station, level, curve = on_line
+            if curve is not None:
+                self.select_pvi(curve)
+            point = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+            self.lineMenuRequested.emit(float(station), float(level), point)
+            return
+        if on_line is not None and event.button() == Qt.MouseButton.LeftButton:
+            curve = on_line[2]
+            if curve is None:                                            # the nearest PVI's tangent: nearest PVI
+                curve = self.editor.nearest(on_line[0])
+            self.select_pvi(curve)
         if event.button() == Qt.MouseButton.LeftButton and self._view is not None:
             self._drag = (_event_point(event).x(), self._view)
             self._press_x = _event_point(event).x()

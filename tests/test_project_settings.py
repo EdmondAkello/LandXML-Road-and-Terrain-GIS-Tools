@@ -26,6 +26,16 @@ if "landxml_plugin" not in sys.modules:
 
 
 
+def finish(dialog, success):
+    """Emit the dialog's algorithmFinished: (success, results) up to QGIS 4.2, with the context added in 4.4."""
+    try:
+        dialog.algorithmFinished.emit(success, {})
+    except TypeError:
+        from qgis.core import QgsProcessingContext
+
+        dialog.algorithmFinished.emit(success, {}, QgsProcessingContext())
+
+
 def panel_wrappers(panel):
     """Dialog wrappers by name: an attribute up to QGIS 4.2, a method in 4.4 (as compat.panel_wrappers)."""
     wrappers = panel.wrappers
@@ -192,7 +202,7 @@ class ProjectSettingsTests(unittest.TestCase):
                 "HORIZONTAL_UNIT": 3, "VERTICAL_UNIT": 3, "CONFIRM_MATCHING": True,
                 "OUTPUT": str(Path(folder) / "prepared.xml"),
             })
-            dialog.algorithmFinished.emit(True, {})
+            finish(dialog, True)
             saved = self.saved()
             self.assertEqual(saved["INPUT"], "./terrain.xml")
             self.assertNotIn("OUTPUT", saved)
@@ -213,24 +223,24 @@ class ProjectSettingsTests(unittest.TestCase):
             self.assertNotEqual(self.value(restored, "OUTPUT"), str(Path(folder) / "prepared.xml"))
 
     def test_explicit_parameters_override_saved_inputs(self):
-        self.dialog(values={"ALIGNMENT": "Road A", "SECTION_INTERVAL": 25}).algorithmFinished.emit(True, {})
+        finish(self.dialog(values={"ALIGNMENT": "Road A", "SECTION_INTERVAL": 25}), True)
         dialog = self.dialog(values={"ALIGNMENT": "Road B"})
         self.assertEqual(self.value(dialog, "ALIGNMENT"), "Road B")
         self.assertEqual(self.value(dialog, "SECTION_INTERVAL"), 25)
 
     def test_unsuccessful_and_closed_dialogs_do_not_save(self):
         dialog = self.dialog(values={"ALIGNMENT": "Road A"})
-        dialog.algorithmFinished.emit(False, {})
+        finish(dialog, False)
         self.assertEqual(self.saved(), {})
         dialog.close()
         self.assertEqual(self.saved(), {})
 
     def test_project_switch_and_algorithm_isolation(self):
         old = self.dialog(values={"ALIGNMENT": "Road A"})
-        old.algorithmFinished.emit(True, {})
+        finish(old, True)
         self.assertNotEqual(self.value(self.dialog("landxml_design_review"), "ALIGNMENT"), "Road A")
         self.project.clear()
-        old.algorithmFinished.emit(True, {})
+        finish(old, True)
         self.assertEqual(self.saved(), {})
         self.assertNotEqual(self.value(self.dialog(), "ALIGNMENT"), "Road A")
 
@@ -244,7 +254,7 @@ class ProjectSettingsTests(unittest.TestCase):
         dialog = self.dialog("landxml_design_review", {
             "STANDARD": 1, "DESIGN_SPEED": 55, "OUTPUT_CRS": QgsCoordinateReferenceSystem("EPSG:26916")
         })
-        dialog.algorithmFinished.emit(True, {})
+        finish(dialog, True)
         restored = self.dialog("landxml_design_review")
         self.assertEqual(self.value(restored, "STANDARD"), 1)
         self.assertEqual(self.value(restored, "DESIGN_SPEED"), 55)
@@ -254,7 +264,7 @@ class ProjectSettingsTests(unittest.TestCase):
         for algorithm in self.provider.algorithms():
             dialog = self.dialog(algorithm.name())
             self.assertTrue(hasattr(dialog, "_remember"), algorithm.name())
-        self.dialog(values={"SECTION_INTERVAL": 25}).algorithmFinished.emit(True, {})
+        finish(self.dialog(values={"SECTION_INTERVAL": 25}), True)
         algorithm = next(a for a in self.provider.algorithms() if a.name() == "prepare_landxml").create()
         self.assertEqual(algorithm.parameterDefinition("SECTION_INTERVAL").defaultValue(), 20)
 
@@ -262,7 +272,7 @@ class ProjectSettingsTests(unittest.TestCase):
         source = str(ROOT / "tests" / "fixtures" / "civil3d" / "road_minimal.xml")
         dialog = self.dialog("inspect_landxml", {"INPUT": source})
         finished = []
-        dialog.algorithmFinished.connect(lambda success, _results: finished.append(success))
+        dialog.algorithmFinished.connect(lambda success, _results, *_context: finished.append(success))
         dialog.runAlgorithm()
         deadline = time.monotonic() + 15
         while not finished and time.monotonic() < deadline:

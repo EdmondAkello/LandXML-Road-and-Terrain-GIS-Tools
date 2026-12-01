@@ -1801,7 +1801,10 @@ class QgisProcessingTests(unittest.TestCase):
 
     def test_complete_export_loads_results_after_completion(self):
         sys.path.append(str(Path(QgsApplication.pkgDataPath()) / "python" / "plugins"))
-        from processing.gui.Postprocessing import handleAlgorithmResults
+        try:
+            from processing.gui.Postprocessing import handleAlgorithmResults
+        except ImportError:                  # QGIS 4.4 moved result handling out of the Python Processing plugin
+            self.skipTest("processing.gui.Postprocessing is not in this QGIS")
 
         project = QgsProject()
         self.context.setProject(project)

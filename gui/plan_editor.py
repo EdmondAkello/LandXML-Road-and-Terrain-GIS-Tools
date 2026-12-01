@@ -1,7 +1,8 @@
 """Plan editor: design a horizontal alignment on the map by its intersection points, with live curve fitting.
 
-Click to add PIs, drag them, drag a curve's handle to change its radius, right-click a PI to delete it; radii and
-spirals are also typed in the table. The fit is live (the writer's PI fitting); a change that cannot be fitted is
+Click to add PIs, drag them, drag a curve's handle to change its radius; click a curve to select it; right-click a PI,
+a curve or a leg for its menu (edit the curve, minimum radius, insert or delete a PI); radii and spirals are also typed
+in the table. The fit is live (the writer's PI fitting); a change that cannot be fitted is
 refused with the reason. Saves a new LandXML (with an optional ground profile from a DEM) and hands it to the Profile
 Viewer's Design tab and the Corridor Section Editor.
 """
@@ -87,6 +88,12 @@ class PlanEditTool(QgsMapTool):
                 best = (d, i)
         return best[1] if best else None
 
+    def _design_tolerance(self, p):
+        """The pick tolerance in design units (the map may be in another CRS)."""
+        a = self.dock.to_design(p)
+        b = self.dock.to_design(QgsPointXY(p.x() + self._tolerance(), p.y()))
+        return max(math.hypot(b.x() - a.x(), b.y() - a.y()), 1e-6)
+
     def _handle_at(self, p):
         for i, (x, y) in self.dock.handles().items():
             q = self.dock.to_map(x, y)
@@ -101,9 +108,14 @@ class PlanEditTool(QgsMapTool):
             return
         design = self.dock.design
         if event.button() == Qt.MouseButton.RightButton:
+            if design is None:
+                return
             i = self._pi_at(p)
-            if i is not None:
-                self.dock.edit(lambda: design.delete(i))
+            if i is None:
+                i = self._handle_at(p)
+            where = None if i is not None else design.locate(d.x(), d.y(), self._design_tolerance(p))
+            point = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+            self.dock.context_menu(point, i, where, (d.x(), d.y()))
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
@@ -116,7 +128,16 @@ class PlanEditTool(QgsMapTool):
             return
         i = self._pi_at(p)
         if i is not None:
+            self.dock.select_pi(i)
             self.drag = ("pi", i, design.mark())
+            return
+        where = design.locate(d.x(), d.y(), self._design_tolerance(p))
+        if where is not None and not event.modifiers() & (Qt.KeyboardModifier.ControlModifier |
+                                                           Qt.KeyboardModifier.ShiftModifier):
+            if where[0] == "curve":                  # a click on a curve selects it (its PI in the table)
+                self.dock.select_pi(where[1])
+            else:
+                self.dock.status.setText("A leg: Ctrl+click or right-click to insert a PI here.")
             return
         if event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
             self.dock.edit(lambda: design.insert_near(d.x(), d.y()))
@@ -172,6 +193,8 @@ class PlanEditorDock(QgsDockWidget):
         self.design = None
         self.tool = None
         self.saved_path = None
+        self.saved_state = None
+        self.selected = None
         self.bands = []
         self.markers = []
         self._filling = False
@@ -190,7 +213,8 @@ class PlanEditorDock(QgsDockWidget):
         self.draw_button = QPushButton("Draw / edit on map")
         self.draw_button.setCheckable(True)
         self.draw_button.setToolTip("Click: add a PI at the end. Ctrl/Shift+click: insert into the nearest leg. Drag a PI "
-                                    "or a curve handle (the square on the arc). Right-click a PI: delete it.")
+                                    "or a curve handle (the square on the arc). Click a curve to select it. Right-click "
+                                    "a PI, a curve or a leg: edit the curve, minimum radius, insert or delete.")
         self.draw_button.toggled.connect(self.set_tool)
         self.draw_button.setStyleSheet("QPushButton:checked { background-color: #2e7d32; color: white; }")
         for text, slot in (("From selected line", self.from_layer), ("From LandXML…", self.from_landxml),
@@ -246,6 +270,7 @@ class PlanEditorDock(QgsDockWidget):
         self.table.setHorizontalHeaderLabels(["PI", "X", "Y", "Radius", "Spiral in", "Spiral out", "Deflection"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.itemChanged.connect(self._table_edited)
+        self.table.itemSelectionChanged.connect(self._row_selected)
         split.addWidget(self.table)
         right = QWidget()
         rv = QVBoxLayout(right)
@@ -364,6 +389,104 @@ class PlanEditorDock(QgsDockWidget):
         self.redraw()
         if message:
             self.status.setText(message)
+
+    def select_pi(self, index):
+        """Select PI ``index`` (its table row and its curve on the map)."""
+        self.selected = index
+        if 0 <= index < self.table.rowCount():
+            self.table.blockSignals(True)
+            self.table.selectRow(index)
+            self.table.scrollToItem(self.table.item(index, 0))
+            self.table.blockSignals(False)
+        d = self.design
+        if d is not None and 0 < index < len(d.pis) - 1 and d.curves[index - 1]:
+            c = d.curves[index - 1]
+            self.status.setText(f"PI {index + 1}: radius {c['radius']:g}, spirals {c['spiral_in']:g} / {c['spiral_out']:g}, "
+                                f"deflection {d.deflection(index):.3f}°. Right-click for its menu, or type in the table.")
+        self.redraw(table=False)
+
+    def _criteria(self):
+        try:
+            return load_criteria(self.criteria_combo.currentData())
+        except (ValueError, TypeError):
+            return None
+
+    def min_radius(self):
+        criteria = self._criteria()
+        if criteria is None:
+            return None
+        try:
+            return criteria.min_radius(self.speed.value(), self.emax.value())
+        except (TypeError, ValueError):
+            return None
+
+    def context_menu(self, position, pi=None, where=None, point=None):
+        """The right-click menu on the map: for a PI (or the curve at it), or a leg, or empty map."""
+        from qgis.PyQt.QtWidgets import QMenu
+
+        d = self.design
+        if d is None:
+            return
+        menu = QMenu(self)
+        if pi is None and where is not None and where[0] == "curve":
+            pi = where[1]
+        actions = {}
+        if pi is not None:
+            self.select_pi(pi)
+            interior = 0 < pi < len(d.pis) - 1
+            menu.addSection(f"PI {pi + 1}")
+            if interior:
+                actions[menu.addAction("Edit curve (radius, spirals)…")] = lambda: self.edit_curve(pi)
+                rmin = self.min_radius()
+                if rmin:
+                    actions[menu.addAction(f"Minimum radius for {self.speed.value():g} ({rmin:.0f})")] = \
+                        lambda: self.edit(lambda: d.set_curve(pi, radius=round(rmin + 0.5)))
+            actions[menu.addAction("Delete PI")] = lambda: self.edit(lambda: d.delete(pi))
+        elif where is not None and point is not None:
+            menu.addSection(f"Leg to PI {where[1] + 1} at {where[2]:.1f}")
+            actions[menu.addAction("Insert a PI here")] = \
+                lambda: self.edit(lambda: d.add(point[0], point[1], where[1]))
+        elif point is not None:
+            actions[menu.addAction("Add a PI at the end here")] = lambda: self.edit(lambda: d.add(point[0], point[1]))
+        chosen = menu.exec(position)
+        if chosen in actions:
+            actions[chosen]()
+
+    def edit_curve(self, pi):
+        """A dialog for the curve at interior PI ``pi``: radius and spiral lengths, with the standard's minimum."""
+        from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QFormLayout
+
+        d = self.design
+        c = d.curves[pi - 1] or {"radius": self.radius.value(), "spiral_in": 0.0, "spiral_out": 0.0}
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Curve at PI {pi + 1}")
+        form = QFormLayout(dialog)
+        spins = {}
+        for key, label, value in (("radius", "Radius", c["radius"]), ("spiral_in", "Spiral in (length)", c["spiral_in"]),
+                                  ("spiral_out", "Spiral out (length)", c["spiral_out"])):
+            spin = QDoubleSpinBox()
+            spin.setRange(0.0 if key != "radius" else 1.0, 1e6)
+            spin.setDecimals(2)
+            spin.setValue(value or 0.0)
+            spins[key] = spin
+            form.addRow(label, spin)
+        rmin = self.min_radius()
+        criteria = self._criteria()
+        if rmin:
+            info = QLabel(f"Deflection {d.deflection(pi):.3f}°. Minimum radius {rmin:.0f} at {self.speed.value():g} and "
+                          f"emax {self.emax.value():g} % ({criteria.name if criteria else ''}).")
+            info.setWordWrap(True)
+            form.addRow(info)
+            use = QPushButton("Use the minimum radius")
+            use.clicked.connect(lambda: spins["radius"].setValue(round(rmin + 0.5)))
+            form.addRow(use)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec():
+            values = {k: s.value() for k, s in spins.items()}
+            self.edit(lambda: d.set_curve(pi, **values))
 
     def _history(self, undo):
         if self.design is not None and (self.design.undo() if undo else self.design.redo()):
@@ -542,6 +665,17 @@ class PlanEditorDock(QgsDockWidget):
             m.setColor(QColor("#1565c0"))
             m.setIconSize(9)
             self.markers.append(m)
+        selected = getattr(self, "selected", None)
+        if selected is not None and d.alignment is not None:
+            span = next(((a, b) for i, a, b in d.curve_spans() if i == selected), None)
+            if span is not None:
+                band = QgsRubberBand(self.canvas, QgsWkbTypes.GeometryType.LineGeometry)
+                band.setColor(QColor(255, 143, 0, 170))
+                band.setWidth(8)
+                for x, y, st in d.alignment.points(max((span[1] - span[0]) / 60.0, 0.2)):
+                    if span[0] - 1e-6 <= st <= span[1] + 1e-6:
+                        band.addPoint(self.to_map(x, y))
+                self.bands.append(band)
         if zoom and d.alignment is not None:
             pts = [self.to_map(p[0], p[1]) for p in d.alignment.points(10.0)]
             xs, ys = [p.x() for p in pts], [p.y() for p in pts]
@@ -658,6 +792,12 @@ class PlanEditorDock(QgsDockWidget):
         if d.alignment is not None:
             self.status.setText(f"{len(d.pis)} PIs, length {d.alignment.length:.3f}")
 
+    def _row_selected(self):
+        rows = {i.row() for i in self.table.selectedIndexes()}
+        if len(rows) == 1 and self.design is not None and not self._filling:
+            self.selected = rows.pop()
+            self.redraw(table=False)
+
     def _table_edited(self, item):
         if self._filling or self.design is None:
             return
@@ -687,8 +827,9 @@ class PlanEditorDock(QgsDockWidget):
                 return
             self.tool = PlanEditTool(self)
             self.canvas.setMapTool(self.tool)
-            self.status.setText("Editing on the map: click to add a PI at the end, Ctrl/Shift+click to insert one, "
-                                "drag a PI or a curve's square handle, right-click a PI to delete it.")
+            self.status.setText("Editing on the map: click to add a PI at the end, Ctrl/Shift+click a leg to insert one, "
+                                "drag a PI or a curve's square handle, click a curve to select it, right-click a PI, "
+                                "curve or leg for its menu.")
         elif self.tool is not None:
             self.canvas.unsetMapTool(self.tool)
             self.tool = None
@@ -747,17 +888,26 @@ class PlanEditorDock(QgsDockWidget):
         write_landxml(path, [(d.alignment, profiles)], linear_unit=unit, epsg=epsg,
                       northing_first=self.axis.currentIndex() == 1)
         self.saved_path = path
+        self.saved_state = d.state()
         self.status.setText(f"Saved {path}")
         self.saved.emit(path, d.name)
         return path
 
+    def _saved_now(self):
+        """The saved file, saved again first when the design changed since (into the same file)."""
+        if self.design is None:
+            return None
+        if self.saved_path and self.saved_state == self.design.state() and self.design.name == self.name_edit.text():
+            return self.saved_path
+        return self.save(self.saved_path)
+
     def _to_viewer(self):
-        path = self.saved_path or self.save()
+        path = self._saved_now()
         if path:
             self.design_profile.emit(path, self.design.name)
 
     def _to_editor(self):
-        path = self.saved_path or self.save()
+        path = self._saved_now()
         if path:
             self.to_section_editor.emit(path, self.design.name)
 

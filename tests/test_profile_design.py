@@ -142,5 +142,75 @@ class SpliceTests(unittest.TestCase):
         self.assertIn('<Profile name="A"><ProfAlign name="Design FRL">', text)
 
 
+class OptimiseTests(unittest.TestCase):
+    """The optimised first design and the profile advisories."""
+
+    def setUp(self):
+        import math
+
+        from landxml_plugin.landxml.profile_optimise import OptimiseOptions, optimise_profile, profile_advisories
+        self.Options, self.optimise, self.advisories = OptimiseOptions, optimise_profile, profile_advisories
+        # a rolling climb with a narrow 12 m deep gully at 5000
+        self.ground = [(s, 2000 + 0.03 * s + 30 * math.sin(s / 700) - 25 * math.exp(-((s - 5000) / 60) ** 2))
+                       for s in range(0, 12001, 10)]
+        self.rdm = load_criteria("kenya_rdm13_2025")
+
+    def test_grades_curves_and_spacing_follow_the_standard(self):
+        design, notes = self.optimise(self.ground, 0, 12000, self.rdm,
+                                      self.Options(speed=80, max_grade=7.0, tolerance=2.0, spacing=250.0))
+        self.assertEqual((design.pvis[0][0], design.pvis[-1][0]), (0.0, 12000.0))
+        self.assertTrue(all(abs(design.grade(i)) <= 0.07 + 1e-9 for i in range(len(design.pvis) - 1)))
+        self.assertTrue(all(b[0] - a[0] >= 250.0 - 1e-6 for a, b in zip(design.pvis, design.pvis[1:])))
+        for c in design.curves():                  # every grade change has a curve of at least the standard's K
+            if abs(c["change"]) > 1e-6:
+                need = self.rdm.k_crest(80) if c["kind"] == "crest" else self.rdm.k_sag(80)
+                self.assertGreaterEqual(c["k"] + 1e-6, need)
+                self.assertGreaterEqual(c["length"], self.rdm.min_vc_length(80))
+        self.assertEqual(design.checks(self.rdm, 80, 7.0), [])
+        self.assertTrue(any("Dip" in text and "culvert or bridge" in text for _s, _st, text in notes))
+
+    def test_dips_are_passed_over_and_controls_met(self):
+        options = self.Options(speed=60, tolerance=0.5, controls=[{"start": 7000, "end": 7300, "level": 2206.0,
+                                                                   "mode": "min", "note": "bridge deck"}])
+        design, _notes = self.optimise(self.ground, 0, 12000, self.rdm, options)
+        ground_at = dict(self.ground)
+        self.assertGreater(design.level(5000) - ground_at[5000], 8.0)      # over the gully, not down into it
+        for station in (7000, 7150, 7300):
+            self.assertGreaterEqual(design.level(station), 2206.0 - 0.05)
+        followed, _ = self.optimise(self.ground, 0, 12000, self.rdm,
+                                    self.Options(speed=60, tolerance=0.5, bridge_dips=False, smoothing=10.0))
+        self.assertLess(followed.level(5000) - ground_at[5000], design.level(5000) - ground_at[5000])
+
+    def test_advisories_name_lanes_ramps_and_fills(self):
+        design, _notes = self.optimise(self.ground, 0, 12000, self.rdm, self.Options(speed=80, max_grade=7.0, tolerance=2.0))
+        found = self.advisories(design, self.ground, self.rdm, 80)
+        texts = " ".join(item[2] for item in found)
+        self.assertIn("Climbing lane for traffic in the increasing-station direction", texts)
+        self.assertIn("Descending lane", texts)
+        self.assertIn("High fill", texts)
+        self.assertTrue(all(item[0] == "advice" for item in found))
+        lanes = [item[3] for item in found if item[3] and item[3]["type"] == "climbing_lane"]
+        self.assertTrue(lanes and all(f["side"] == "uphill" and f["bay"] > 200 for f in lanes))
+        steep = ProfileDesign([[0, 1000, 0], [3000, 820, 0]])            # 6 % down for 3 km: 180 drop
+        found = self.advisories(steep, None, self.rdm, 80)
+        texts = " ".join(item[2] for item in found)
+        self.assertIn("Truck escape ramp", texts)
+        ramp = next(item[3] for item in found if item[3] and item[3]["type"] == "escape_ramp")
+        self.assertEqual(ramp["at"], 2250.0)                                # in the lower part of the descent
+        self.assertIn("configurable default", texts)
+
+    def test_revision_counts_changes_for_the_saved_state(self):
+        design = ProfileDesign([[0, 100, 0], [100, 102, 0], [200, 101, 0]])
+        start = design.revision
+        design.move(1, level=103)
+        design.undo()
+        design.redo()
+        self.assertEqual(design.revision, start + 3)
+        self.assertEqual(design.curve_at(100.0), None)
+        design.set_curve(1, 40)
+        self.assertEqual(design.curve_at(90.0), 1)
+        self.assertAlmostEqual(design.room(1), 200.0)
+
+
 if __name__ == "__main__":
     unittest.main()

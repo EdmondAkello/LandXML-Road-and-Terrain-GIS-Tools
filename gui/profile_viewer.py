@@ -267,6 +267,8 @@ class ProfileViewerDock(QgsDockWidget):
         self.chart.designEdited.connect(self._design_edited)
         self.chart.pviSelected.connect(self.design_panel.select_row)
         self.chart.pviMenuRequested.connect(self.design_panel.show_menu)
+        self.chart.lineMenuRequested.connect(self.design_panel.show_line_menu)
+        self.chart.designDragged.connect(self.design_panel.dragged)
         self._update_summary()
 
     def _toggle_view(self):
@@ -295,18 +297,18 @@ class ProfileViewerDock(QgsDockWidget):
             if panel.designs:
                 panel.copy_design()
             else:
-                panel.new_from_ground()
+                panel.optimise(panel.default_options())
         if panel.design is not None:
             panel.edit_button.setChecked(True)
-            panel.status.setText("Drag PVIs on the chart, click to add one, right-click for curve length, K or delete; "
-                                 "type values in the table. Save to LandXML when done: an open Section Editor on "
-                                 "this alignment takes the new profile.")
+            panel.status.setText("Drag PVIs on the chart; click a PVI or a curve to edit it below; right-click the line to "
+                                 "add a PVI or set a curve. 'Optimised design…' refits the whole profile. Save, then "
+                                 "'Sections and corridor →'.")
         from .dock_utils import reveal
         reveal(self)
         return True
 
-    def load(self, path, alignment=None):
-        if path != self.path or self.document is None:
+    def load(self, path, alignment=None, force=False):
+        if force or path != self.path or self.document is None:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             error = None
             try:
@@ -353,9 +355,13 @@ class ProfileViewerDock(QgsDockWidget):
             combo.clear()
             combo.addItem("(none)", None)
             for index, profile in enumerate(self.profiles):
+                if combo is self.design_combo and profile.kind != "design":   # ground long sections are not designs
+                    continue
                 combo.addItem(profile.label, index)
             if kind_default is not None:
-                combo.setCurrentIndex(self.profiles.index(kind_default) + 1)
+                position = combo.findData(self.profiles.index(kind_default))
+                if position >= 0:
+                    combo.setCurrentIndex(position)
             combo.blockSignals(False)
         self.chart.set_marker(None)
         self._sections_stale = True
@@ -415,8 +421,16 @@ class ProfileViewerDock(QgsDockWidget):
         self.refresh(keep_view=True)
 
     def _design_saved(self, path, alignment, profile):
-        """Open the copy that was written, on the same alignment, with the saved profile as the design."""
-        self.load(path, alignment)
+        """Open the copy that was written, on the same alignment, with the saved profile as the design; the design
+        stays on the chart for more editing (later saves go into the same copy)."""
+        panel = self.design_panel
+        design, editing, selected = panel.design, panel.edit_button.isChecked(), panel.selected
+        self.load(path, alignment, force=True)
+        if design is not None:
+            panel.keep_design(design)
+            panel.selected = selected
+            if not editing:
+                panel.edit_button.setChecked(False)
         index = next((i for i in range(self.design_combo.count()) if self.design_combo.itemText(i).startswith(profile + " (")), -1)
         if index >= 0:
             self.design_combo.setCurrentIndex(index)
@@ -462,8 +476,11 @@ class ProfileViewerDock(QgsDockWidget):
             lines.append(dict(name=ground.name, parts=ground.parts, color=GROUND_COLOR, width=1.5))
         if editing:                       # the design being edited takes the place of the chosen design profile
             sketch = self.design_panel.design
-            design = ProfileLine(self.alignment_combo.currentText(), sketch.name, "design", parts=[sketch.sample(1.0)])
-            lines.append(dict(name=sketch.name + " (editing)", parts=design.parts, color="#d97706", width=2.0))
+            span = sketch.pvis[-1][0] - sketch.pvis[0][0]
+            design = ProfileLine(self.alignment_combo.currentText(), sketch.name, "design",
+                                 parts=[sketch.sample(max(1.0, span / 4000.0))])
+            lines.append(dict(name=sketch.name + (" (editing, not saved)" if self.design_panel.dirty else " (editing)"),
+                              parts=design.parts, color="#d97706", width=2.0, editor=True))
         elif design is not None:
             lines.append(dict(name=design.name, parts=design.parts, color=DESIGN_COLOR, width=1.8))
             if design.kind == "design" and design.element is not None:

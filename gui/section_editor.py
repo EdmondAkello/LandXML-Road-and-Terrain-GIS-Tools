@@ -90,6 +90,7 @@ def bands_text(bands):
 class SectionEditorDock(QgsDockWidget):
     built = pyqtSignal(str, str)                 # output LandXML path, alignment name
     design_profile = pyqtSignal(str, str)        # LandXML path, alignment: edit its profile in the Profile Viewer
+    next_step = pyqtSignal(str, str)             # built corridor path, alignment: go on to reports and 3D
 
     def __init__(self, iface=None, parent=None):
         super().__init__("Corridor Section Editor", parent)
@@ -204,6 +205,9 @@ class SectionEditorDock(QgsDockWidget):
                                  "comes back here"),
                                 ("Preview on map", self.preview_on_map, "Show the edges as a temporary map layer"),
                                 ("Build…", self.build, "Write the corridor LandXML, report and bill of quantities"),
+                                ("Reports and 3D →", self._go_next,
+                                 "Go on with the built corridor: design report, review, section sheets, setting-out, "
+                                 "3D scene (builds first when needed)"),
                                 ("Guide", self._guide, "Open the user guide at the Section Editor")):
             b = QPushButton(text)
             b.setToolTip(tip)
@@ -623,7 +627,10 @@ class SectionEditorDock(QgsDockWidget):
                 if self.ground_combo.itemData(i)[0] == "layer":
                     best = i
                     break
-        self.ground_combo.setCurrentIndex(best or 0)
+        if best is None:                     # nothing to read the ground from: not a choice that opens a file dialog
+            best = next((i for i in range(self.ground_combo.count())
+                         if self.ground_combo.itemData(i)[0] in ("tin", "layer", "none")), 0)
+        self.ground_combo.setCurrentIndex(best)
 
     def _crs_from_file(self, path, records):
         """The declared EPSG code when it fits the coordinates (either axis order), else left for the user."""
@@ -1482,6 +1489,48 @@ class SectionEditorDock(QgsDockWidget):
         self._message(f"Now on profile '{profile}' from {os.path.basename(path)}.")
         return True
 
+    def add_suggested_feature(self, alignment, feature):
+        """A feature suggested by the Profile Viewer's advisories (climbing lane, descending lane, escape ramp), added to
+        the open corridor when it is on that alignment. Returns True when added."""
+        if self.project is None or self.project.get("alignment") != alignment:
+            self._message(f"Open the corridor of '{alignment}' here first (Profile Viewer: 'Sections and corridor →'), "
+                          f"then add the {feature.get('type', 'feature').replace('_', ' ')} again.",
+                          Qgis.MessageLevel.Warning)
+            return False
+        spec = dict(feature)
+        kind, at, side = spec.pop("type"), spec.pop("at"), spec.pop("side", None)
+
+        def change(p):
+            p.setdefault("features", []).append(cf.new_feature(kind, at, side, types=self.feature_types, **spec))
+            cf.assign_ids(p["features"])
+        self._apply(change)
+        self.feature_list.setCurrentRow(self.feature_list.count() - 1)
+        self._message(f"Added a {kind.replace('_', ' ')} at {at:.0f}; adjust it on the Features tab.")
+        return True
+
+    def _go_next(self):
+        path = getattr(self, "built_path", None)
+        if not path:
+            self.build()
+            path = getattr(self, "built_path", None)
+        if path and self.project is not None:
+            self.next_step.emit(path, self.project["alignment"])
+
+    def open_design(self, path, alignment, profile):
+        """Go on from the Profile Viewer: the saved design profile on its alignment. An open project on that alignment
+        takes the new profile (keeping its assemblies, regions and features); otherwise the file is opened with the
+        alignment and profile chosen, ready for assemblies."""
+        if self.adopt_profile(path, alignment, profile):
+            return True
+        self.set_file(path)
+        if self.alignment_combo.findText(alignment) >= 0:
+            self.alignment_combo.setCurrentText(alignment)
+        if self.profile_combo.findText(profile) >= 0:
+            self.profile_combo.setCurrentText(profile)
+        self._message(f"Opened '{alignment}' with the design profile '{profile}': choose the assemblies and regions, then "
+                      f"Build.")
+        return True
+
     def open_project(self):
         path, _ = QFileDialog.getOpenFileName(self, "Section project", QgsSettings().value(f"{SETTINGS}/folder", ""),
                                               "Section project (*.json)")
@@ -1539,6 +1588,7 @@ class SectionEditorDock(QgsDockWidget):
             self.project_path = base + "_project.json"
         self._message(f"Wrote {os.path.basename(path)} ({len(result.sections)} sections), the report and the quantities "
                       f"workbook; {len(result.checks)} advisory departure(s).")
+        self.built_path = path
         self.built.emit(path, self.project["alignment"])
 
     def export_stage(self, stage, path=None):
