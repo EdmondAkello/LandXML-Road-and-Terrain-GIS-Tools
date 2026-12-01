@@ -132,7 +132,7 @@ class ProfileViewerTests(unittest.TestCase):
         self.assertIs(chart.editor, design)                                   # editing is on, on the chart
         self.assertEqual([p[0] for p in design.pvis], [0.0, 100.0, 200.0])
         self.assertEqual(panel.table.rowCount(), 3)
-        self.assertTrue(any("(editing)" in line["name"] for line in chart.lines))
+        self.assertTrue(any("(editing" in line["name"] for line in chart.lines))
 
         def pixel(index):
             plot, low, high, z0, z1 = chart._frame()
@@ -173,6 +173,102 @@ class ProfileViewerTests(unittest.TestCase):
         self.assertEqual(self.dock.path, out)                                  # the copy is opened
         self.assertIn("New FRL", self.dock.design_combo.currentText())
         self.assertIsNone(panel.save(CORRIDOR))                                # never over the source file
+
+    def test_design_saves_into_its_copy_and_stays_editable(self):
+        from qgis.PyQt.QtCore import QPoint, Qt
+        from qgis.PyQt.QtTest import QTest
+
+        panel, chart = self.dock.design_panel, self.dock.chart
+        chart.resize(900, 500)
+        # the ground long section is not offered as a design profile
+        self.assertTrue(all("(surface)" not in self.dock.design_combo.itemText(i)
+                            for i in range(self.dock.design_combo.count())))
+        panel.spacing_spin.setValue(100)
+        panel.new_from_ground()
+        design = panel.design
+        self.assertTrue(panel.dirty)
+        self.assertIn("Not saved", panel.state_label.text())
+        out = os.path.join(tempfile.mkdtemp(), "copy.xml")
+        self.assertEqual(panel.save(out), out)
+        self.assertIs(panel.design, design)                         # still on the chart, still editable
+        self.assertIs(chart.editor, design)
+        self.assertFalse(panel.dirty)
+        self.assertIn("Saved", panel.state_label.text())
+        design.move(1, level=design.pvis[1][1] + 1.0)
+        panel.sync()
+        self.assertTrue(panel.dirty)
+        panel.save_button.click()                                   # clicked(bool) is not a path: saves into the copy
+        self.assertFalse(panel.dirty)
+        self.assertEqual(panel.save(False), out)
+        with open(CORRIDOR, encoding="utf-8-sig") as stream:
+            before = stream.read().count("<ProfAlign")
+        with open(out, encoding="utf-8") as stream:
+            self.assertEqual(stream.read().count("<ProfAlign"), before + 1)   # the new design once, however often saved
+        sent = []
+        panel.nextStep.connect(lambda *args: sent.append(args))
+        panel.go_next()
+        self.assertEqual(sent[-1][0], out)
+
+        # select a PVI and set its curve in the inspector; the standard curve; a PVI added on the line
+        panel.select_row(1)
+        self.assertTrue(panel.inspector.isEnabled())
+        panel.pvi_length.setValue(40.0)
+        self.assertEqual(design.pvis[1][2], 40.0)
+        panel.standard_combo.setCurrentIndex(panel.standard_combo.findData("aashto_2018"))
+        panel.speed_spin.setValue(30)
+        panel.apply_menu(1, "standard")
+        self.assertGreater(design.pvis[1][2], 0.0)
+        index = panel.add_pvi(150.0, None, standard_curve=True)
+        self.assertEqual(design.pvis[index][0], 150.0)
+
+        # dragging updates lightly; the full refresh comes on release
+        edited, dragged = [], []
+        chart.designEdited.connect(lambda: edited.append(1))
+        chart.designDragged.connect(lambda i: dragged.append(i))
+        plot, low, high, z0, z1 = chart._frame()
+        s, z, _l = design.pvis[1]
+        start = QPoint(round(plot.left() + (s - low) / (high - low) * plot.width()),
+                       round(plot.top() + (z1 - z) / (z1 - z0) * plot.height()))
+        QTest.mousePress(chart, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+        from qgis.PyQt.QtCore import QEvent, QPointF
+        from qgis.PyQt.QtGui import QMouseEvent
+        from qgis.PyQt.QtWidgets import QApplication
+        for dy in (-5, -10):
+            QApplication.sendEvent(chart, QMouseEvent(QEvent.Type.MouseMove, QPointF(start + QPoint(0, dy)),
+                                                      Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
+                                                      Qt.KeyboardModifier.NoModifier))
+        self.assertEqual(edited, [])
+        self.assertTrue(dragged)
+        QTest.mouseRelease(chart, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start + QPoint(0, -10))
+        self.assertEqual(edited, [1])
+
+        # a right-click on the design line asks for the line menu (station and level under the cursor)
+        chart.lineMenuRequested.disconnect(panel.show_line_menu)
+        asked = []
+        chart.lineMenuRequested.connect(lambda st, lv, _pos: asked.append((st, lv)))
+        station = (design.pvis[2][0] + design.pvis[3][0]) / 2 if len(design.pvis) > 3 else 120.0
+        level = design.level(station)
+        plot, low, high, z0, z1 = chart._frame()
+        point = QPoint(round(plot.left() + (station - low) / (high - low) * plot.width()),
+                       round(plot.top() + (z1 - level) / (z1 - z0) * plot.height()))
+        if chart._pvi_at(point) is None:
+            QTest.mousePress(chart, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, point)
+            self.assertTrue(asked)
+            self.assertAlmostEqual(asked[-1][0], station, delta=(high - low) / 100)
+        chart.lineMenuRequested.connect(panel.show_line_menu)
+
+    def test_optimised_design_from_the_ground(self):
+        from landxml_plugin.landxml.profile_optimise import OptimiseOptions
+
+        panel = self.dock.design_panel
+        panel.standard_combo.setCurrentIndex(panel.standard_combo.findData("aashto_2018"))
+        panel.speed_spin.setValue(40)
+        design = panel.optimise(OptimiseOptions(speed=40, tolerance=0.1, spacing=40.0))
+        self.assertIsNotNone(design)
+        self.assertIs(self.dock.chart.editor, design)
+        self.assertEqual(design.pvis[0][0], 0.0)
+        self.assertEqual(design.pvis[-1][0], 200.0)
+        self.assertTrue(all(b[0] - a[0] >= 40.0 - 1e-6 for a, b in zip(design.pvis, design.pvis[1:])))
 
     def test_exports(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -466,6 +562,29 @@ class SectionEditorTests(unittest.TestCase):
         self.dock.cleanup()
         self.dock.deleteLater()
 
+    def test_open_design_from_the_profile_viewer(self):
+        """'Sections and corridor →' in the Profile Viewer: the project takes the profile, or the file is opened."""
+        alignment = self.dock.alignment_combo.currentText()
+        profile = self.dock.profile_combo.currentText()
+        self.assertTrue(self.dock.open_design(self.path, alignment, profile))
+        self.assertEqual(self.dock.alignment_combo.currentText(), alignment)
+        before = len(self.dock.project.get("features") or [])
+        self.assertTrue(self.dock.add_suggested_feature(alignment, {"type": "climbing_lane", "at": 120.0,
+                                                                     "side": "uphill", "bay": 380}))
+        added = self.dock.project["features"][-1]
+        self.assertEqual((len(self.dock.project["features"]), added["type"], added["at"], added["bay"]),
+                         (before + 1, "climbing_lane", 120.0, 380))
+        self.assertFalse(self.dock.add_suggested_feature("Another road", {"type": "escape_ramp", "at": 50.0}))
+        fresh = self.Dock(None)
+        try:
+            self.assertTrue(fresh.open_design(self.path, alignment, profile))
+            self.assertEqual(fresh.file_edit.text(), self.path)
+            self.assertEqual(fresh.alignment_combo.currentText(), alignment)
+            self.assertEqual(fresh.profile_combo.currentText(), profile)
+        finally:
+            fresh.cleanup()
+            fresh.deleteLater()
+
     def test_ground_from_a_project_raster_layer_and_remembered_standard(self):
         from osgeo import gdal, osr
         from qgis.core import QgsProject, QgsRasterLayer
@@ -731,6 +850,36 @@ def _flush():
     QCoreApplication.processEvents()
 
 
+class DockTests(unittest.TestCase):
+    """Docks never open as a small floating box or a sliver."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = application()
+
+    def test_a_floating_dock_is_docked_again_at_a_usable_height(self):
+        from qgis.PyQt.QtCore import Qt
+        from qgis.PyQt.QtWidgets import QDockWidget, QLabel, QMainWindow, QTextEdit
+
+        from landxml_plugin.gui.dock_utils import reveal, setup_dock
+
+        window = QMainWindow()
+        window.setCentralWidget(QTextEdit())
+        window.resize(1200, 900)
+        dock = QDockWidget("Corridor Section Editor", window)
+        dock.setObjectName("TestDock")
+        setup_dock(dock, QLabel("body"), "section_editor")
+        window.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, dock)
+        window.show()
+        dock.setFloating(True)                       # as a window layout saved by an earlier version restores it
+        dock.setGeometry(0, 0, 120, 90)
+        reveal(dock)
+        self.assertFalse(dock.isFloating())
+        self.assertEqual(window.dockWidgetArea(dock), Qt.DockWidgetArea.BottomDockWidgetArea)
+        window.close()
+        window.deleteLater()
+
+
 class PlanEditorTests(unittest.TestCase):
     """The plan editor dock and its map tool on an offscreen canvas."""
 
@@ -809,6 +958,23 @@ class PlanEditorTests(unittest.TestCase):
             from landxml_plugin.landxml.geometry import read_alignments
             records, _bad = read_alignments(path, 1.0)
             self.assertAlmostEqual(records[0]["vertex_distances"][-1], design.alignment.length, places=3)
+            # a click on the curve selects its PI; a leg locates its PI; a change since saving is saved again
+            span = design.curve_spans()[0]
+            mid = (span[1] + span[2]) / 2
+            x, y, _s = min(design.alignment.points(1.0), key=lambda p: abs(p[2] - mid))
+            self.assertEqual(design.locate(x, y, 2.0)[:2], ("curve", 1))
+            self.assertEqual(design.locate(300, 100, 2.0)[:2], ("tangent", 1))
+            self.assertIsNone(design.locate(300, 400, 2.0))
+            tool.canvasPressEvent(click(x, y))
+            self.assertEqual(dock.selected, 1)
+            self.assertEqual(len(design.pis), 3)                    # selecting is not adding a PI
+            self.assertEqual(dock._saved_now(), path)               # unchanged: no new save
+            dock.edit(lambda: design.set_curve(1, radius=120))
+            self.assertEqual(design.curves[0]["radius"], 120)
+            stamp = os.path.getmtime(path)
+            os.utime(path, (stamp - 10, stamp - 10))
+            self.assertEqual(dock._saved_now(), path)               # changed: saved again into the same file
+            self.assertGreater(os.path.getmtime(path), stamp - 10)
         dock.cleanup()
 
     def test_profile_viewer_opens_ready_to_design(self):

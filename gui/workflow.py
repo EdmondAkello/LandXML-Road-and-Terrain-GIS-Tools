@@ -136,6 +136,10 @@ class WorkflowDock(QgsDockWidget):
         from qgis.PyQt.QtGui import QCursor
         menu.exec(QCursor.pos())
 
+    def reports_menu(self):
+        """The reports menu at the Reports step (opened from the Section Editor's 'Reports and 3D →')."""
+        self._reports()
+
     def _reports(self):
         latest = self.latest_road()
         path = latest[0] if latest else ""

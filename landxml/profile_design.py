@@ -24,6 +24,7 @@ class ProfileDesign:
         self.pvis = [[float(s), float(z), float(length or 0.0)] for s, z, length in pvis]
         self._validate(self.pvis)
         self._undo, self._redo = [], []
+        self.revision = 0            # counts changes, so an editor can tell whether the design is saved
 
     # ---------------------------------------------------------- building
     @classmethod
@@ -99,6 +100,7 @@ class ProfileDesign:
         self._undo.append([list(p) for p in self.pvis])
         self._redo.clear()
         self.pvis = pvis
+        self.revision += 1
 
     def move(self, i, station=None, level=None):
         """Move PVI ``i``; the end PVIs keep their station. A station is limited so the curves still fit."""
@@ -155,6 +157,24 @@ class ProfileDesign:
         change = abs((self.grade(i) - self.grade(i - 1)) * 100.0)
         self.set_curve(i, round(float(k) * change, 3))
 
+    def curve_at(self, station):
+        """Index of the PVI whose vertical curve covers ``station``, or None."""
+        for c in self.curves():
+            if c["length"] and c["start"] - 1e-9 <= station <= c["end"] + 1e-9:
+                return c["index"]
+        return None
+
+    def required_k(self, i, criteria, speed):
+        """The standard's K for the curve at PVI ``i`` (crest or sag) at ``speed``, or None."""
+        if criteria is None or not speed or not 0 < i < len(self.pvis) - 1:
+            return None
+        change = (self.grade(i) - self.grade(i - 1)) * 100.0
+        return criteria.k_crest(speed) if change < 0 else criteria.k_sag(speed)
+
+    def room(self, i):
+        """The longest curve that fits at PVI ``i``."""
+        return self._room(self.pvis, i) if 0 < i < len(self.pvis) - 1 else 0.0
+
     def nearest(self, station, level=None, tolerance=None):
         """Index of the PVI nearest ``station`` (and ``level`` when given), or None beyond ``tolerance``."""
         best, index = None, None
@@ -169,6 +189,7 @@ class ProfileDesign:
             return False
         self._redo.append([list(p) for p in self.pvis])
         self.pvis = self._undo.pop()
+        self.revision += 1
         return True
 
     def redo(self):
@@ -176,6 +197,7 @@ class ProfileDesign:
             return False
         self._undo.append([list(p) for p in self.pvis])
         self.pvis = self._redo.pop()
+        self.revision += 1
         return True
 
     def mark(self):
@@ -204,9 +226,9 @@ class ProfileDesign:
         for i in range(len(self.pvis) - 1):
             g = self.grade(i) * 100.0
             where = (self.pvis[i][0] + self.pvis[i + 1][0]) / 2
-            if max_grade is not None and abs(g) > max_grade + 1e-9:
+            if max_grade is not None and abs(g) > max_grade + 5e-4:         # levels are kept to the millimetre
                 found.append(("high", where, f"Grade {g:+.2f} % is steeper than {max_grade:g} %."))
-            if min_grade and abs(g) < min_grade - 1e-9:
+            if min_grade and abs(g) < min_grade - 5e-4:
                 found.append(("low", where, f"Grade {g:+.2f} % is flatter than {min_grade:g} % (drainage)."))
         for c in self.curves():
             if abs(c["change"]) < 1e-9:

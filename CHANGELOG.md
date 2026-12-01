@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### Added (profile and plan editing, from the test review)
+- Profile Viewer, Design tab: **Optimised design…** fits a first profile to the ground: PVIs within a fit tolerance
+  and a least spacing, grades within the limit (each correction shared by the two ends of a tangent), narrow dips
+  passed over (culvert or bridge), control levels met (min or fixed), and a curve at every PVI from the standard's K
+  for the design speed, never shorter than its minimum length; PVIs are removed where curves would not fit. A new
+  design starts this way when the alignment has none.
+- Advisories beside the PVI table: climbing lanes where an upgrade exceeds the standard's critical length of grade
+  (either direction), descending lanes and truck escape ramps on long steep descents, high fills, deep cuts, and where
+  the ground is steeper than the grade limit (realign). Thresholds the standard does not give are configurable
+  defaults, named as such. Right-click an advisory to add the climbing lane, descending lane or escape ramp to the
+  corridor in the Section Editor.
+- Selected PVI: click a PVI or a curve to select it (the curve is highlighted) and edit its station, level, curve
+  length or K, apply the standard K, remove its curve or delete it. Right-click the design line to add a PVI there
+  (with or without the standard curve) or edit the curve under the cursor. The cursor shows what a click does.
+- Saving: the first save writes a copy; the design stays on the chart and later saves go into the same copy; ● Not
+  saved / ✓ Saved shows the state; Save as a new copy is in the ▾ menu.
+- Next-step buttons: Profile Viewer **Sections and corridor →** (saves, then opens the design in the Section Editor),
+  Section Editor **Reports and 3D →**; the Plan Editor's buttons save again when the alignment changed.
+- Plan Editor: click a curve to select it (highlighted on the map, row in the table); right-click a PI or curve for
+  Edit curve… (radius, spirals, with the standard's minimum radius), Minimum radius, Delete PI; right-click a leg to
+  insert a PI there.
+
+### Fixed (from the test review)
+- Profile Viewer: Save to LandXML did nothing (the button passed its checked state as the file name).
+- Profile Viewer: ground long sections were offered as design profiles; choosing one drew a label at every point.
+- Profile Viewer: dragging a PVI on a long alignment lagged (the whole long section was recomputed on every mouse
+  move); now only the design line is redrawn during a drag, at screen resolution, and labels that would overlap are
+  left out.
+- Docks restored by QGIS as a small floating window (the Section Editor in the top-left corner) open docked again, at a
+  usable height.
+- Section Editor: with no surface in the file and no raster layer, the ground no longer defaults to a choice that opens
+  a file dialog.
+
 ### Added (corridor design)
 - **Corridor Section Editor** dock: designs the cross-section by station on the real ground (TIN in the file, a surface
   in another LandXML, or a DEM) with a live section, drag handles for widths and crossfalls, *Why this point*, regions

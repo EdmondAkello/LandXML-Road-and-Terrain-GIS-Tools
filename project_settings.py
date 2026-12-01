@@ -133,10 +133,17 @@ class ProjectSettingsAlgorithm(QgsProcessingAlgorithm):
                 complete = getattr(self.algorithm(), "dialog_parameters", None)
                 super().setParameters(complete(values) if complete is not None else values)
 
-            def _remember(self, successful, _results):
+            def _remember(self, successful, _results, *_context):     # QGIS 4.4 adds the context
                 if not successful or not self._project_active or (self.feedback and self.feedback.isCanceled()):
                     return
-                context = self.mainWidget().processing_context
+                widget = self.mainWidget()
+                context = getattr(widget, "processing_context", None)      # QGIS 3.x
+                if context is None and hasattr(widget, "processingContext"):
+                    context = widget.processingContext()                     # QGIS 4.4 renamed it
+                if context is None:
+                    from qgis.core import QgsProcessingContext
+
+                    context = QgsProcessingContext()
                 saved = {}
                 for name, parameter in self._inputs.items():
                     wrapper = panel_wrappers(self.mainWidget())[name]

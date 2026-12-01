@@ -137,15 +137,45 @@ def close_pop_out(dock):
         pass
 
 
-def reveal(dock):
-    """Show a dock, or raise its popped-out window."""
+def _main_window(dock):
+    from qgis.PyQt.QtWidgets import QMainWindow
+
+    parent = dock.parentWidget()
+    while parent is not None and not isinstance(parent, QMainWindow):
+        parent = parent.parentWidget()
+    return parent
+
+
+def reveal(dock, height=380):
+    """Show a dock, or raise its popped-out window.
+
+    A dock that QGIS restored as a floating window (a saved window layout from an earlier version) is docked again,
+    and a docked panel squeezed to a sliver is given ``height`` pixels, so a panel never opens as a small box in a
+    corner of the screen."""
     if getattr(dock, "popped_out", False) and dock._window is not None:
         dock._window.show()
         dock._window.raise_()
         dock._window.activateWindow()
         return
+    window = _main_window(dock)
+    if dock.isFloating() and window is not None:
+        area = window.dockWidgetArea(dock)
+        if area == Qt.DockWidgetArea.NoDockWidgetArea:
+            area = Qt.DockWidgetArea.BottomDockWidgetArea
+        window.addDockWidget(area, dock)
+        dock.setFloating(False)
     dock.show()
     dock.raise_()
+    if window is not None and not dock.isFloating():
+        area = window.dockWidgetArea(dock)
+        vertical = area in (Qt.DockWidgetArea.BottomDockWidgetArea, Qt.DockWidgetArea.TopDockWidgetArea)
+        size = dock.height() if vertical else dock.width()
+        want = height if vertical else max(height, 320)
+        if 0 < size < min(want, 220):
+            try:
+                window.resizeDocks([dock], [want], Qt.Orientation.Vertical if vertical else Qt.Orientation.Horizontal)
+            except (AttributeError, TypeError):
+                pass
 
 
 def push_button(text, slot, tip=None):
