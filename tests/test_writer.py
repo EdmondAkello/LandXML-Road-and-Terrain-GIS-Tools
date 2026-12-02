@@ -101,6 +101,17 @@ class RoundTripTests(unittest.TestCase):
         self.assertEqual([s["geometry_type"] for s in got["segments"]],
                          ["line", "spiral", "curve", "spiral", "line", "spiral", "curve", "spiral", "line"])
 
+    def test_the_design_speed_is_written_as_civil3d_writes_it(self):
+        from landxml_plugin.landxml.design_report import design_speeds
+
+        alignment = road(start_station=500.0, design_speed=80)
+        path = written([(alignment, [])], vertical_unit="meter")
+        element = next(descendants(load_document(path).root, "Alignment"))
+        self.assertEqual(design_speeds(element), [(500.0, 80.0)])
+        self.assertIn('elevationUnit="meter"', Path(path).read_text(encoding="utf-8"))
+        bare = next(descendants(load_document(written([(road(), [])])).root, "Alignment"))
+        self.assertEqual(design_speeds(bare), [])                                # none unless it is known
+
     def test_the_profile_reads_back_with_the_same_levels(self):
         alignment = road(start_station=1000.0)
         profile = VerticalProfile("FRL", [(1000, 1500.0, 0), (1300, 1512.0, 160), (1650, 1504.5, 200), (1930, 1509.0, 0)])

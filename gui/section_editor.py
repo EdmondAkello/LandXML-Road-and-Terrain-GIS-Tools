@@ -8,8 +8,10 @@ optionally, a bill of quantities in Excel. Standards give defaults and advisory 
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
+import time
 
 from qgis.core import (
     Qgis,
@@ -110,6 +112,19 @@ class SectionEditorDock(QgsDockWidget):
         self.tool = None
         self.preview_layer = None
         self._loading = False
+        self._props_sig = None              # what the property form shows: (side, id, element JSON)
+        self._feature_sig = None
+        self._edit_dialog = None
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setSingleShot(True)
+        self._autosave_timer.setInterval(1500)
+        self._autosave_timer.timeout.connect(self._autosave)
+        self._queue = []                    # edits applied after the event that made them (see _later)
+        self._queue_timer = QTimer(self)    # owned by the dock: nothing runs after it is deleted
+        self._queue_timer.setSingleShot(True)
+        self._queue_timer.setInterval(0)
+        self._queue_timer.timeout.connect(self._run_queue)
+        self._alive = {"alive": True}       # False after cleanup (widgets of a closing dock may still emit)
         self._build()
 
     # ================================================================== layout
@@ -175,7 +190,7 @@ class SectionEditorDock(QgsDockWidget):
         self.speed_spin.setRange(5, 200)
         self.speed_spin.setValue(80)
         self.speed_spin.setSuffix(" design speed")
-        self.speed_spin.valueChanged.connect(lambda v: self._set_project("design_speed", float(v)))
+        self.speed_spin.valueChanged.connect(lambda v: self._set_project("design_speed", float(v)) if self._live() else None)
         self.template_combo = QComboBox()
         QTimer.singleShot(0, self._standard_changed)           # the templates of the remembered standard
         add_tpl = QPushButton("New assembly from template")
@@ -258,6 +273,8 @@ class SectionEditorDock(QgsDockWidget):
         self.chart.widthDragged.connect(lambda side, eid, w: self._drag_value(side, eid, "width", w))
         self.chart.fallDragged.connect(self._fall_dragged)
         self.chart.dragFinished.connect(self._drag_finished)
+        self.chart.elementMenuRequested.connect(self.element_menu)
+        self.chart.elementEditRequested.connect(self.edit_element_dialog)
         cv.addWidget(self.chart, 1)
         row = QHBoxLayout()
         prev = QToolButton()
@@ -318,6 +335,21 @@ class SectionEditorDock(QgsDockWidget):
         split.setStretchFactor(2, 0)
         split.setSizes([170, 900, 380])
         outer.addWidget(split, 1)
+        self.restore_bar = QWidget()
+        bar = QHBoxLayout(self.restore_bar)
+        bar.setContentsMargins(6, 2, 6, 2)
+        self.restore_label = QLabel("")
+        self.restore_label.setWordWrap(True)
+        restore = QPushButton("Restore")
+        restore.clicked.connect(self.restore_autosave)
+        discard = QPushButton("Start from the template")
+        discard.clicked.connect(self.discard_autosave)
+        bar.addWidget(self.restore_label, 1)
+        bar.addWidget(restore)
+        bar.addWidget(discard)
+        self.restore_bar.setStyleSheet("background:#fff4d6; color:#3a2b00;")
+        self.restore_bar.hide()
+        outer.addWidget(self.restore_bar)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         outer.addWidget(self.status)
@@ -375,7 +407,7 @@ class SectionEditorDock(QgsDockWidget):
         self.region_table = QTableWidget(0, 4)
         self.region_table.setHorizontalHeaderLabels(["From", "To", "Assembly", "Transition"])
         self.region_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.region_table.itemChanged.connect(self._regions_edited)
+        self.region_table.itemChanged.connect(lambda item: self._later(self._regions_edited, None))
         v.addWidget(self.region_table)
         row = QHBoxLayout()
         add = QPushButton("Split at this station")
@@ -395,7 +427,7 @@ class SectionEditorDock(QgsDockWidget):
         self.buildup_table = QTableWidget(0, 5)
         self.buildup_table.setHorizontalHeaderLabels(["Build-up", "Course", "Material", "Thickness", "Unit"])
         self.buildup_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.buildup_table.itemChanged.connect(self._buildups_edited)
+        self.buildup_table.itemChanged.connect(lambda item: self._later(self._buildups_edited, None))
         v.addWidget(self.buildup_table)
         row = QHBoxLayout()
         add = QPushButton("Add course")
@@ -426,7 +458,8 @@ class SectionEditorDock(QgsDockWidget):
         self.keep_combo = QComboBox()
         self.keep_combo.addItem("Traffic keeps left", "left")
         self.keep_combo.addItem("Traffic keeps right", "right")
-        self.keep_combo.currentIndexChanged.connect(lambda _i: self._set_path(("traffic_keeps",), self.keep_combo.currentData()))
+        self.keep_combo.currentIndexChanged.connect(
+            lambda i: self._set_path(("traffic_keeps",), self.keep_combo.currentData()) if self._live(i) else None)
         rem = QPushButton("Remove feature")
         rem.clicked.connect(self.remove_feature)
         row.addWidget(self.keep_combo)
@@ -480,9 +513,13 @@ class SectionEditorDock(QgsDockWidget):
         self.keep_combo.blockSignals(False)
 
     def _feature_row(self, row):
+        features = (self.project or {}).get("features", [])
+        sig = (row, json.dumps(features[row], sort_keys=True, default=str)) if 0 <= row < len(features) else None
+        if sig is not None and sig == self._feature_sig:
+            return                                  # the form already shows this feature (an edit made there)
+        self._feature_sig = sig
         while self.feature_form.rowCount():
             self.feature_form.removeRow(0)
-        features = (self.project or {}).get("features", [])
         if not 0 <= row < len(features):
             self.feature_remark.setText("")
             return
@@ -497,31 +534,35 @@ class SectionEditorDock(QgsDockWidget):
                 options = ["left", "right", "uphill", "downhill"] if spec.get("insert") != "centre" else ["both"]
                 widget.addItems(options)
                 widget.setCurrentText(str(value))
-                widget.currentTextChanged.connect(lambda v, r=row, k=key: self._set_feature(r, k, v))
+                widget.currentTextChanged.connect(lambda v, r=row, k=key: self._later(self._set_feature, r, k, v) if v else None)
             elif isinstance(value, bool):
                 widget = QCheckBox()
                 widget.setChecked(value)
-                widget.toggled.connect(lambda v, r=row, k=key: self._set_feature(r, k, bool(v)))
+                widget.toggled.connect(lambda v, r=row, k=key: self._later(self._set_feature, r, k, bool(v)))
             elif isinstance(value, (int, float)):
                 widget = QDoubleSpinBox()
                 widget.setRange(-1e7, 1e7)
                 widget.setDecimals(2)
                 widget.setValue(float(value))
-                widget.editingFinished.connect(lambda w=widget, r=row, k=key: self._set_feature(r, k, float(w.value())))
+                widget.setKeyboardTracking(False)
+                widget.editingFinished.connect(lambda w=widget, r=row, k=key: self._later(self._set_feature, r, k, float(w.value())))
             elif key == "material":
                 widget = QComboBox()
                 widget.addItems([m for m in self.feature_types.get("materials", {}) if m != "ref"])
                 widget.setCurrentText(str(value))
-                widget.currentTextChanged.connect(lambda v, r=row, k=key: self._set_feature(r, k, v))
+                widget.currentTextChanged.connect(lambda v, r=row, k=key: self._later(self._set_feature, r, k, v) if v else None)
             else:
                 widget = QLineEdit(str(value))
-                widget.editingFinished.connect(lambda w=widget, r=row, k=key: self._set_feature(r, k, w.text()))
+                widget.editingFinished.connect(lambda w=widget, r=row, k=key: self._later(self._set_feature, r, k, w.text()))
             self.feature_form.addRow(key.replace("_", " "), widget)
 
     def _set_feature(self, row, key, value):
         features = (self.project or {}).get("features", [])
         if 0 <= row < len(features) and features[row].get(key) != value:
-            self._apply(lambda p: p["features"][row].__setitem__(key, value))
+            def change(p):
+                p["features"][row][key] = value
+                self._feature_sig = (row, json.dumps(p["features"][row], sort_keys=True, default=str))
+            self._apply(change)
             if key == "at":
                 self.set_station(float(value))
 
@@ -534,7 +575,8 @@ class SectionEditorDock(QgsDockWidget):
             c = QComboBox()
             for value, label in items:
                 c.addItem(label, value)
-            c.currentIndexChanged.connect(lambda _i, c=c, path=path: self._set_path(path, c.currentData()))
+            c.currentIndexChanged.connect(lambda i, c=c, path=path: self._set_path(path, c.currentData())
+                                          if self._live(i) else None)
             self.set_widgets[path] = c
             f.addRow(key, c)
 
@@ -592,11 +634,74 @@ class SectionEditorDock(QgsDockWidget):
                 self.alignment_combo.addItem(r["name"])
             self._fill_ground(path, list_surfaces(path))
             self._crs_from_file(path, records)
+            self._recall_file(path)
         except (OSError, ValueError) as error:
             self._message(f"Cannot read the file: {error}", Qgis.MessageLevel.Warning)
         finally:
             self._loading = False
         self._alignment_changed()
+        remembered = self._remembered(path)
+        if remembered.get("alignment") and self.alignment_combo.findText(remembered["alignment"]) >= 0:
+            self.alignment_combo.setCurrentText(remembered["alignment"])
+            if remembered.get("profile") and self.profile_combo.findText(remembered["profile"]) >= 0:
+                self.profile_combo.setCurrentText(remembered["profile"])
+
+    # ---- what the user chose for each file (axis order, CRS, ground), so a file reopens ready to load
+    @staticmethod
+    def _file_key(path):
+        return hashlib.md5(os.path.normcase(os.path.abspath(path)).encode("utf-8"), usedforsecurity=False).hexdigest()
+
+    def _remembered(self, path):
+        try:
+            return json.loads(QgsSettings().value(f"{SETTINGS}/files/{self._file_key(path)}", "{}") or "{}")
+        except (TypeError, ValueError):
+            return {}
+
+    def _remember_file(self, path, ground):
+        crs = self._file_crs()
+        record = {"axis": self.axis_combo.currentIndex(), "crs": crs.authid() or crs.toWkt() if crs else "",
+                  "ground": ground, "alignment": self.alignment_combo.currentText(),
+                  "profile": self.profile_combo.currentText(), "time": time.time()}
+        QgsSettings().setValue(f"{SETTINGS}/files/{self._file_key(path)}", json.dumps(record))
+
+    def _recall_file(self, path):
+        """The axis order, design CRS and ground last used with this file (the user's own choices, not guesses)."""
+        remembered = self._remembered(path)
+        if not remembered:
+            return
+        if remembered.get("axis") in (1, 2) and self.axis_combo.currentIndex() == 0:
+            self.axis_combo.setCurrentIndex(remembered["axis"])
+        if remembered.get("crs") and self._file_crs() is None:
+            crs = QgsCoordinateReferenceSystem(remembered["crs"])
+            if crs.isValid():
+                self.crs_widget.setCrs(crs)
+        ground = remembered.get("ground") or {}
+        self._offer_ground(ground)
+
+    def _offer_ground(self, ground):
+        """Select the remembered ground: its raster layer when loaded, else the remembered DEM or surface file."""
+        kind = ground.get("type")
+        if kind not in ("dem", "tin") or not ground.get("path"):
+            return
+        target = os.path.normcase(os.path.abspath(ground["path"]))
+        for i in range(self.ground_combo.count()):
+            item_kind, ref, name = self.ground_combo.itemData(i)
+            if item_kind == "layer":
+                layer = QgsProject.instance().mapLayer(ref)
+                if layer is not None and os.path.normcase(os.path.abspath(layer.source().split("|")[0])) == target:
+                    self.ground_combo.setCurrentIndex(i)
+                    return
+            if item_kind == "tin" and kind == "tin" and os.path.normcase(os.path.abspath(ref)) == target and \
+                    name == ground.get("surface"):
+                self.ground_combo.setCurrentIndex(i)
+                return
+        if not os.path.isfile(ground["path"]):
+            return
+        text = (f"DEM: {ground.get('name') or os.path.basename(ground['path'])} (used last time)" if kind == "dem" else
+                f"Surface {ground.get('surface')} in {os.path.basename(ground['path'])} (used last time)")
+        index = max(self.ground_combo.findData(("other", "", "")), 0)
+        self.ground_combo.insertItem(index, text, ("spec", json.dumps(ground), ""))
+        self.ground_combo.setCurrentIndex(index)
 
     def _file_typed(self):
         path = self.file_edit.text().strip()
@@ -668,6 +773,8 @@ class SectionEditorDock(QgsDockWidget):
 
     def _ground_spec(self):
         kind, path, name = self.ground_combo.currentData() or ("none", "", "")
+        if kind == "spec":
+            return json.loads(path)
         if kind == "layer":
             layer = QgsProject.instance().mapLayer(path)
             if layer is None:
@@ -719,7 +826,8 @@ class SectionEditorDock(QgsDockWidget):
             self._message("Choose the design CRS (File CRS) so the DEM can be transformed into it.",
                           Qgis.MessageLevel.Warning)
             return
-        if self.project is None or self.project.get("landxml") != path:
+        fresh = self.project is None or self.project.get("landxml") != path
+        if fresh:
             std = self.standard_combo.currentData() or "generic_sections"
             template = self.template_combo.currentText() or None
             self.project = cb.new_project(path, self.alignment_combo.currentText(), self.profile_combo.currentText(), std,
@@ -732,7 +840,10 @@ class SectionEditorDock(QgsDockWidget):
             self.project["crs"] = design_crs.authid() or design_crs.toWkt()
         self.project["vertical_unit"] = self.vunit_combo.currentData() or None
         QgsSettings().setValue(f"{SETTINGS}/vertical_unit", self.vunit_combo.currentData() or "")
+        self._remember_file(path, ground)
         self._prepare()
+        if fresh and self.context is not None:
+            self._offer_autosave()
 
     def _prepare(self):
         try:
@@ -766,6 +877,7 @@ class SectionEditorDock(QgsDockWidget):
             return
         self._snapshot()
         change(self.project)
+        self._autosave_timer.start()
         if refresh:
             self._refresh()
 
@@ -795,6 +907,7 @@ class SectionEditorDock(QgsDockWidget):
     def _replace_project(self, project):
         self.project.clear()
         self.project.update(project)
+        self._autosave_timer.start()
         self.context["project"] = self.project
         self._refresh()
 
@@ -837,43 +950,203 @@ class SectionEditorDock(QgsDockWidget):
     def _ensure_ids(self, items):
         asm.assign_ids({"right": items})
 
+    def _mirrored(self, project=None):
+        a = self._assembly(project)
+        return a is not None and a.get("left") in (None, "mirror")
+
+    def _split_for(self, p, side):
+        """Before a change to the elements of one side of a mirrored assembly: give the left side its own copy, so
+        the change applies to ``side`` only. True when the sides were split."""
+        a = self._assembly(p)
+        if side in ("left", "right") and a is not None and a.get("left") in (None, "mirror"):
+            a["left"] = copy.deepcopy(a["right"])
+            asm.assign_ids(a)
+            return True
+        return False
+
+    def _split_note(self, split, side):
+        if split:
+            self._message(f"Changed the {side} side only: left and right are now edited separately ('Mirror right to "
+                          f"left' makes them equal again).")
+
     def add_element(self, kind):
         if self._assembly() is None or self.side == "median":
             return
         row = self.element_list.currentRow()
+        items = self._items() or []
+        after = items[row].get("id") if 0 <= row < len(items) else None
+        position = self.add_element_at(self.side, after, kind, both=self._mirrored())    # mirrored: on both sides
+        if position is not None:
+            self.element_list.setCurrentRow(position)
+
+    def add_element_at(self, side, after_id, kind, both=False):
+        """Insert a new ``kind`` element after ``after_id`` (at the end when None) on ``side``; on both sides when
+        ``both`` (or when mirrored and ``both``). Returns its position on ``side``."""
+        if self._assembly() is None or side == "median":
+            return None
+        result = {}
 
         def change(p):
-            items = self._items(p)
-            new = asm.element(kind)
-            new["id"] = ""
-            position = row + 1 if row >= 0 else len(items)
-            if kind != "daylight" and items and items[-1]["type"] == "daylight" and position >= len(items):
-                position = len(items) - 1                   # keep the daylight last
-            items.insert(position, new)
-            self._ensure_ids(items)
+            split = False if both else self._split_for(p, side)
+            result["split"] = split
+            sides = [side] if not both or self._mirrored(p) else ["right", "left"]
+            for one in sides:
+                items = self._side_items(p, one)
+                new = asm.element(kind)
+                new["id"] = ""
+                index = next((k for k, e in enumerate(items) if e.get("id") == after_id), None)
+                position = index + 1 if index is not None else len(items)
+                if kind != "daylight" and items and items[-1]["type"] == "daylight" and position >= len(items):
+                    position = len(items) - 1                   # keep the daylight last
+                items.insert(position, new)
+                self._ensure_ids(items)
+                if one == side:
+                    result["position"] = position
         self._apply(change)
-        self.element_list.setCurrentRow(row + 1 if row >= 0 else self.element_list.count() - 1)
+        self._split_note(result.get("split"), side)
+        return result.get("position")
 
     def remove_element(self):
         row = self.element_list.currentRow()
-        if row < 0 or self.side == "median":
+        items = self._items() or []
+        if not 0 <= row < len(items) or self.side == "median":
             return
-        self._apply(lambda p: self._items(p).pop(row))
+        self.remove_element_at(self.side, items[row].get("id"))
+
+    def remove_element_at(self, side, eid, both=False):
+        """Remove element ``eid`` from ``side`` only (a mirrored assembly is split first), or from both sides."""
+        if self._assembly() is None or side == "median":
+            return
+        result = {}
+
+        def change(p):
+            if both and not self._mirrored(p):          # this element, and its counterpart on the other side
+                items = self._side_items(p, side)
+                index = next((k for k, e in enumerate(items) if e.get("id") == eid), None)
+                if index is None:
+                    return
+                kind = items.pop(index)["type"]
+                other = self._side_items(p, "left" if side == "right" else "right")
+                match = next((k for k, e in enumerate(other) if e.get("id") == eid), None)
+                if match is None and index < len(other) and other[index]["type"] == kind:
+                    match = index
+                if match is not None:
+                    other.pop(match)
+                return
+            result["split"] = False if both else self._split_for(p, side)
+            items = self._side_items(p, side)
+            match = next((k for k, e in enumerate(items) if e.get("id") == eid), None)
+            if match is not None:
+                items.pop(match)
+        self._apply(change)
+        self._split_note(result.get("split"), side)
 
     def move_element(self, step):
         row = self.element_list.currentRow()
-        if row < 0 or self.side == "median":
+        items = self._items() or []
+        if not 0 <= row < len(items) or self.side == "median":
             return
-        items = self._items()
-        other = row + step
-        if not 0 <= other < len(items):
+        position = self.move_element_at(self.side, items[row].get("id"), step)
+        if position is not None:
+            self.element_list.setCurrentRow(position)
+
+    def move_element_at(self, side, eid, step):
+        """Move element ``eid`` on ``side`` ``step`` places outwards (+) or inwards (-). Returns its new position."""
+        items = self._side_items(self.project, side) or []
+        row = next((k for k, e in enumerate(items) if e.get("id") == eid), None)
+        if row is None or not 0 <= row + step < len(items) or side == "median":
+            return None
+        result = {}
+
+        def change(p):
+            result["split"] = self._split_for(p, side)
+            its = self._side_items(p, side)
+            its[row], its[row + step] = its[row + step], its[row]
+        self._apply(change)
+        self._split_note(result.get("split"), side)
+        return row + step
+
+    def element_menu(self, side, eid, position):
+        """The right-click menu of an element on the section: edit, insert, move, copy, remove."""
+        from qgis.PyQt.QtWidgets import QMenu
+
+        self._element_clicked(side, eid)
+        items = self._side_items(self.project, side) or []
+        element = next((e for e in items if e.get("id") == eid), None)
+        if element is None:
+            return
+        label = element.get("name") or asm.LABELS.get(element["type"], element["type"])
+        mirrored = self._mirrored()
+        menu = QMenu(self)
+        menu.addSection(f"{label} ({'both sides, mirrored' if mirrored and side != 'median' else side})")
+        actions = {menu.addAction("Edit parameters…"): lambda: self.edit_element_dialog(side, eid)}
+        if side != "median":
+            for title, both in (("Insert after it (this side)", False), ("Insert after it (both sides)", True)):
+                sub = menu.addMenu(title)
+                for kind in ("lane", "shoulder", "kerb", "sidewalk", "cycle_track", "verge", "side_drain", "barrier",
+                             "custom"):
+                    actions[sub.addAction(asm.LABELS[kind])] = (lambda k=kind, b=both: self.add_element_at(side, eid, k, b))
+            menu.addSeparator()
+            index = next(k for k, e in enumerate(items) if e.get("id") == eid)
+            out = menu.addAction("Move outwards")
+            out.setEnabled(index + 1 < len(items) and items[index + 1]["type"] != "daylight")
+            actions[out] = lambda: self.move_element_at(side, eid, 1)
+            inward = menu.addAction("Move inwards")
+            inward.setEnabled(index > 0)
+            actions[inward] = lambda: self.move_element_at(side, eid, -1)
+            if not mirrored:
+                actions[menu.addAction(f"Copy to the {'left' if side == 'right' else 'right'} side")] = \
+                    lambda: self.copy_to_other_side(side, eid)
+            menu.addSeparator()
+            actions[menu.addAction(f"Remove from the {side} side")] = lambda: self.remove_element_at(side, eid)
+            actions[menu.addAction("Remove from both sides")] = lambda: self.remove_element_at(side, eid, both=True)
+        else:
+            actions[menu.addAction("Remove the median")] = self.toggle_median
+        chosen = menu.exec(position)
+        if chosen in actions:
+            self._later(actions[chosen])
+
+    def edit_element_dialog(self, side, eid):
+        """A small window with the parameters of element ``eid`` on ``side`` (stays open while you edit)."""
+        from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox
+
+        items = self._side_items(self.project, side) or []
+        element = next((e for e in items if e.get("id") == eid), None)
+        if element is None:
+            return None
+        if self._edit_dialog is not None:
+            self._edit_dialog.close()
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"{asm.LABELS.get(element['type'], element['type'])} – {side}")
+        form = QFormLayout(dialog)
+        where = "both sides (mirrored)" if side != "median" and self._mirrored() else side
+        self._build_props(form, element, lambda k, v: self._later(self._set_element_at, side, eid, k, v), where)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.close)
+        form.addRow(buttons)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.finished.connect(lambda *_a: setattr(self, "_edit_dialog", None))
+        self._edit_dialog = dialog
+        dialog.show()
+        return dialog
+
+    def copy_to_other_side(self, side, eid):
+        """Copy element ``eid`` from ``side`` to the same place on the other side (sides edited separately)."""
+        other = "left" if side == "right" else "right"
+        items = self._side_items(self.project, side) or []
+        row = next((k for k, e in enumerate(items) if e.get("id") == eid), None)
+        if row is None or self._mirrored():
             return
 
         def change(p):
-            its = self._items(p)
-            its[row], its[other] = its[other], its[row]
+            source = next(e for e in self._side_items(p, side) if e.get("id") == eid)
+            target = self._side_items(p, other)
+            new = copy.deepcopy(source)
+            new["id"] = ""
+            position = min(row, len(target) - (1 if target and target[-1]["type"] == "daylight" else 0))
+            target.insert(max(position, 0), new)
+            self._ensure_ids(target)
         self._apply(change)
-        self.element_list.setCurrentRow(other)
 
     def toggle_median(self):
         if self._assembly() is None:
@@ -997,12 +1270,18 @@ class SectionEditorDock(QgsDockWidget):
         else:
             self._fill_props(None)
 
+    def _sig(self, side, element):
+        return (side, element.get("id"), json.dumps(element, sort_keys=True, default=str)) if element else None
+
     def _element_row(self, row):
         items = self._items() or []
         element = items[row] if 0 <= row < len(items) else None
         self.selected = (self.side, element.get("id")) if element else None
         self.chart.selected = self.selected
         self.chart.update()
+        sig = self._sig(self.side, element)
+        if sig is not None and sig == self._props_sig:
+            return                      # the form already shows this element as it is (an edit made in the form)
         self._fill_props(element)
 
     def _element_clicked(self, side, eid):
@@ -1017,13 +1296,21 @@ class SectionEditorDock(QgsDockWidget):
     def _fill_props(self, element):
         while self.props_form.rowCount():
             self.props_form.removeRow(0)
+        self._props_sig = self._sig(self.side, element)
         if element is None:
             return
+        mirrored = self.side in ("left", "right") and (self._assembly() or {}).get("left") in (None, "mirror")
+        self._build_props(self.props_form, element, lambda k, v: self._later(self._set_element, k, v),
+                          "both sides (mirrored)" if mirrored else self.side)
+
+    def _build_props(self, form, element, setter, where=""):
+        """The property widgets of ``element`` in ``form``; ``setter(key, value)`` applies an edit (deferred, so the
+        widget finishes its own event before the form is rebuilt)."""
         full = asm.complete(element)
         std = self.context["standard"] if self.context else None
         unit = "m" if not self.context or self.context["unit"] == "meter" else "ft"
-        self.props_form.addRow(QLabel(f"<b>{asm.LABELS.get(element['type'], element['type'])}</b> "
-                                      f"(id {element.get('id', '')})"))
+        form.addRow(QLabel(f"<b>{asm.LABELS.get(element['type'], element['type'])}</b> "
+                           f"(id {element.get('id', '')}{', ' + where if where else ''})"))
         for key, default, kind, label in asm.SCHEMA[element["type"]]:
             value = full.get(key, default)
             widget = None
@@ -1037,14 +1324,15 @@ class SectionEditorDock(QgsDockWidget):
                 if limit:
                     widget.setToolTip(f"{std.name}: {limit.get('min', '–')} to {limit.get('max', '–')} "
                                       f"({limit.get('ref', '')}). {limit.get('note', '')} Advisory only.")
-                widget.editingFinished.connect(lambda w=widget, k=key: self._set_element(k, float(w.value())))
+                widget.setKeyboardTracking(False)
+                widget.editingFinished.connect(lambda w=widget, k=key: setter(k, float(w.value())))
             elif kind == "bool":
                 widget = QCheckBox()
                 widget.setChecked(bool(value))
-                widget.toggled.connect(lambda v, k=key: self._set_element(k, bool(v)))
+                widget.toggled.connect(lambda v, k=key: setter(k, bool(v)))
             elif kind == "text":
                 widget = QLineEdit(str(value or ""))
-                widget.editingFinished.connect(lambda w=widget, k=key: self._set_element(k, w.text()))
+                widget.editingFinished.connect(lambda w=widget, k=key: setter(k, w.text()))
             elif kind in ("buildup", "drain", "material", "profile") or isinstance(kind, list):
                 widget = QComboBox()
                 if isinstance(kind, list):
@@ -1061,47 +1349,98 @@ class SectionEditorDock(QgsDockWidget):
                     widget.addItem(o or "(none)", o)
                 index = widget.findData(value)
                 widget.setCurrentIndex(max(index, 0))
-                widget.currentIndexChanged.connect(lambda _i, w=widget, k=key: self._set_element(k, w.currentData()))
+                widget.currentIndexChanged.connect(lambda i, w=widget, k=key: setter(k, w.currentData()) if i >= 0 else None)
             elif kind == "bands":
                 widget = QLineEdit(bands_text(value))
                 widget.setPlaceholderText("e.g. 1:4 to 1; 1:3 to 2; 1:1.5   (empty = the standard's bands)")
-                widget.editingFinished.connect(lambda w=widget, k=key: self._set_bands(k, w.text()))
+                widget.editingFinished.connect(lambda w=widget, k=key: self._bands_to(setter, k, w.text()))
             elif kind == "steps":
                 widget = QLineEdit(json.dumps(value))
                 widget.setToolTip("[[width, fall %, rise (or null), code], ...] - any shape you need")
-                widget.editingFinished.connect(lambda w=widget, k=key: self._set_json(k, w.text()))
+                widget.editingFinished.connect(lambda w=widget, k=key: self._json_to(setter, k, w.text()))
             if widget is not None:
-                self.props_form.addRow(label, widget)
+                form.addRow(label, widget)
+
+    def _live(self, index=0):
+        """False while the dock is being destroyed, or for the -1 index a combo box emits as it is cleared."""
+        if not self._alive["alive"] or index < 0:
+            return False
+        try:
+            from qgis.PyQt import sip
+
+            return not sip.isdeleted(self._queue_timer)
+        except ImportError:
+            return True
+
+    def _later(self, function, *args):
+        """Run ``function(*args)`` once the current event is done (a widget must not be deleted inside its own
+        signal: that crashed QGIS when Enter was pressed in a spin box)."""
+        if not self._alive["alive"]:
+            return
+        try:
+            from qgis.PyQt import sip
+
+            if sip.isdeleted(self._queue_timer):
+                return
+        except ImportError:
+            pass
+        self._queue.append((function, args))
+        self._queue_timer.start()
+
+    def _run_queue(self):
+        queue, self._queue = self._queue, []
+        for function, args in queue:
+            function(*args)
+
+    def _bands_to(self, setter, key, text):
+        try:
+            setter(key, parse_bands(text))
+        except ValueError:
+            self._message("Bands are written like '1:4 to 1; 1:3 to 2; 1:1.5'.", Qgis.MessageLevel.Warning)
+
+    def _json_to(self, setter, key, text):
+        try:
+            setter(key, json.loads(text))
+        except ValueError:
+            self._message("Not valid JSON.", Qgis.MessageLevel.Warning)
 
     def _set_element(self, key, value):
         row = self.element_list.currentRow()
         items = self._items() or []
-        if not 0 <= row < len(items) or items[row].get(key) == value:
+        if not 0 <= row < len(items):
+            return
+        self._set_element_at(self.side, items[row].get("id"), key, value)
+
+    def _side_items(self, project, side):
+        """The element list of ``side`` in the current assembly of ``project`` (the right list when left mirrors it)."""
+        a = self._assembly(project)
+        if a is None:
+            return None
+        if side == "median":
+            return [a["median"]] if a.get("median") else []
+        if side == "left" and a.get("left") in (None, "mirror"):
+            return a["right"]
+        return a.setdefault(side, [])
+
+    def _set_element_at(self, side, eid, key, value):
+        """Set ``key`` of element ``eid`` on ``side`` (both sides when they are mirrored)."""
+        items = self._side_items(self.project, side) or []
+        element = next((e for e in items if e.get("id") == eid), None)
+        if element is None or element.get(key) == value:
             return
 
         def change(p):
-            target = self._items(p)[row]
+            target = next(e for e in self._side_items(p, side) if e.get("id") == eid)
             target[key] = value
             if target["type"] == "side_drain" and key in ("shape", "foreslope", "depth", "bottom", "backslope"):
                 target[f"_set_{key}"] = True                  # a user value wins over the standard drain type
             if target["type"] == "side_drain" and key == "drain_type":
                 for k in ("shape", "foreslope", "depth", "bottom", "backslope"):
                     target.pop(f"_set_{k}", None)
+            if (side, eid) == (self.selected or (None, None)) or (self.side == side and self._props_sig and
+                                                                   self._props_sig[1] == eid):
+                self._props_sig = self._sig(self.side, target)       # the form shows the edit already: no rebuild
         self._apply(change)
-
-    def _set_bands(self, key, text):
-        try:
-            bands = parse_bands(text)
-        except ValueError:
-            self._message("Bands are written like '1:4 to 1; 1:3 to 2; 1:1.5'.", Qgis.MessageLevel.Warning)
-            return
-        self._set_element(key, bands)
-
-    def _set_json(self, key, text):
-        try:
-            self._set_element(key, json.loads(text))
-        except ValueError:
-            self._message("Not valid JSON.", Qgis.MessageLevel.Warning)
 
     # ---- drags from the chart
     def _drag_value(self, side, eid, key, value):
@@ -1129,6 +1468,7 @@ class SectionEditorDock(QgsDockWidget):
 
     def _drag_finished(self):
         self._dragging = False
+        self._autosave_timer.start()
         self._fill_elements(keep_row=True)
 
     # ---- regions
@@ -1516,6 +1856,78 @@ class SectionEditorDock(QgsDockWidget):
         if path and self.project is not None:
             self.next_step.emit(path, self.project["alignment"])
 
+    # ---- autosave: every change is kept, so a crash or a closed QGIS never loses the corridor
+    AUTOSAVE_DIR = None              # tests point this at a temporary folder
+
+    def _autosave_path(self, project=None):
+        project = project or self.project
+        if not project or not project.get("landxml"):
+            return None
+        folder = self.AUTOSAVE_DIR
+        if folder is None:
+            from qgis.core import QgsApplication
+
+            folder = os.path.join(QgsApplication.qgisSettingsDirPath(), "landxml_autosave")
+        key = hashlib.md5(f"{os.path.normcase(os.path.abspath(project['landxml']))}|{project.get('alignment', '')}"
+                          .encode("utf-8"), usedforsecurity=False).hexdigest()
+        return os.path.join(folder, f"corridor_{key}.json")
+
+    def _autosave(self):
+        path = self._autosave_path()
+        if path is None:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            cb.save_project(dict(self.project, autosaved=time.time()), path)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def _offer_autosave(self):
+        """When a corridor on this file and alignment was autosaved, offer it back (a bar with Restore)."""
+        path = self._autosave_path()
+        self._pending_autosave = None
+        if path is None or not os.path.isfile(path):
+            self.restore_bar.hide()
+            return
+        try:
+            saved = cb.load_project(path)
+        except (OSError, ValueError):
+            return
+        when = time.strftime("%d %b %H:%M", time.localtime(saved.get("autosaved") or os.path.getmtime(path)))
+        n = len(saved.get("assemblies", {}))
+        self.restore_label.setText(f"Your corridor work on '{saved.get('alignment')}' was kept automatically ({when}: "
+                                   f"{n} assembl{'ies' if n != 1 else 'y'}, {len(saved.get('regions', []))} region(s), "
+                                   f"{len(saved.get('features', []))} feature(s)). Restore it?")
+        self._pending_autosave = saved
+        self.restore_bar.show()
+
+    def restore_autosave(self):
+        """Take the autosaved assemblies, regions, features and settings (the file, alignment, profile and ground
+        chosen now are kept). Undo goes back to the template."""
+        saved = getattr(self, "_pending_autosave", None)
+        self.restore_bar.hide()
+        if saved is None or self.project is None:
+            return False
+        keep = {k: self.project.get(k) for k in ("landxml", "sha256", "alignment", "profile", "northing_first", "ground",
+                                                 "crs", "vertical_unit")}
+        restored = dict(saved)
+        restored.pop("autosaved", None)
+        restored.update(keep)
+        self._snapshot()
+        self._replace_project(restored)
+        names = list(self.project["assemblies"])
+        self.assembly_name = names[0] if names else None
+        self._sync_ui()
+        self.redraw()
+        self._message("Restored the autosaved corridor. Undo goes back to the template.")
+        self._pending_autosave = None
+        return True
+
+    def discard_autosave(self):
+        self.restore_bar.hide()
+        self._pending_autosave = None
+        self._autosave()                     # the fresh template becomes the autosave
+
     def open_design(self, path, alignment, profile):
         """Go on from the Profile Viewer: the saved design profile on its alignment. An open project on that alignment
         takes the new profile (keeping its assemblies, regions and features); otherwise the file is opened with the
@@ -1527,8 +1939,18 @@ class SectionEditorDock(QgsDockWidget):
             self.alignment_combo.setCurrentText(alignment)
         if self.profile_combo.findText(profile) >= 0:
             self.profile_combo.setCurrentText(profile)
-        self._message(f"Opened '{alignment}' with the design profile '{profile}': choose the assemblies and regions, then "
-                      f"Build.")
+        kind = (self.ground_combo.currentData() or ("none",))[0]
+        if self.axis_combo.currentIndex() != 0 and kind not in ("other", "dem"):
+            self.load_context()                 # straight to the section: nothing to ask
+            if self.context is not None:
+                self._message(f"Opened '{alignment}' with the design profile '{profile}'. Edit the assembly (click, "
+                              f"drag or right-click an element), the regions and features, then Build.")
+                return True
+        missing = [w for w, bad in (("the axis order", self.axis_combo.currentIndex() == 0),
+                                    ("the ground", kind in ("other", "dem"))) if bad]
+        if missing:
+            self._message(f"Opened '{alignment}' with the design profile '{profile}': choose {' and '.join(missing)} "
+                          f"above, then Load.", Qgis.MessageLevel.Warning)
         return True
 
     def open_project(self):
@@ -1577,7 +1999,8 @@ class SectionEditorDock(QgsDockWidget):
             QMessageBox.warning(self, "Corridor Section Editor", "The source LandXML is never overwritten; choose a new file.")
             return
         result = cb.build_corridor(self.project, context=self.context)
-        cb.write_corridor_landxml(result, path, target=self.target_combo.currentData())
+        ground = (self.project.get("ground") or {}).get("type", "none") != "none"
+        cb.write_corridor_landxml(result, path, include_ground_surface=ground, target=self.target_combo.currentData())
         q = cq.quantities(result)
         base = os.path.splitext(path)[0]
         with open(base + "_report.html", "w", encoding="utf-8") as stream:
@@ -1630,6 +2053,12 @@ class SectionEditorDock(QgsDockWidget):
                 pass
 
     def cleanup(self):
+        self._alive["alive"] = False
+        self._queue = []
+        self._queue_timer.stop()
+        if self._autosave_timer.isActive():
+            self._autosave_timer.stop()
+            self._autosave()                 # a pending autosave is written before the dock goes
         self.set_picking(False)
         if self.marker is not None and self.canvas is not None:
             self.canvas.scene().removeItem(self.marker)

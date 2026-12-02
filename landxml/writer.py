@@ -58,6 +58,7 @@ class HorizontalAlignment:
     elements: list
     start_station: float = 0.0
     desc: str = ""
+    design_speed: float = None          # written as a Civil 3D SpeedStation at the start (design reviews read it)
     _laid: list = field(default=None, init=False, repr=False)
 
     def layout(self):
@@ -487,6 +488,9 @@ def landxml_text(alignments, linear_unit="meter", epsg=None, northing_first=True
                     raise ValueError(f"Profile '{profile.name}' runs beyond alignment '{alignment.name}' "
                                      f"({_fmt(alignment.start_station)} to {_fmt(end)}).")
             text += f"<Profile name={quoteattr(alignment.name)}>" + "".join(prof_align(p) for p in profiles) + "</Profile>"
+        if alignment.design_speed:
+            text += (f'<Feature name="SpeedStation"><Property label="station" value="{_fmt(alignment.start_station)}"/>'
+                     f'<Property label="speed" value="{float(alignment.design_speed):g}"/></Feature>')
         body.append(text + "</Alignment>")
     text = head + (f"<Alignments name={quoteattr(group)}>" + "".join(body) + "</Alignments>" if body else "")
     for line in feature_lines:
