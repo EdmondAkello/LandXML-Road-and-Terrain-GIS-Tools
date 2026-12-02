@@ -17,6 +17,7 @@ Three levels of evidence are supported and reported separately:
 
 from __future__ import annotations
 
+import numpy as np
 from bisect import bisect_left, bisect_right
 import math
 
@@ -321,32 +322,55 @@ def embankment_toe(design, ground, hinge, side):
     return z_h - g_end, abs(end - x_h), end
 
 
+def _values_at(offsets, values, xs, side):
+    """``_value`` for many offsets at once (the same limits at vertical steps: ``right`` takes the value after
+    the step, ``left`` the value before it)."""
+    n = len(offsets)
+    if side == "right":
+        index = np.searchsorted(offsets, xs, side="right")
+        beyond = index >= n
+        index = np.clip(index, 1, n - 1)
+    else:
+        index = np.searchsorted(offsets, xs, side="left")
+        beyond = index <= 0
+        index = np.clip(index, 1, n - 1)
+    o0, o1 = offsets[index - 1], offsets[index]
+    v0, v1 = values[index - 1], values[index]
+    span = o1 - o0
+    flat = span <= 1e-12
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = v0 + (v1 - v0) * (xs - o0) / np.where(flat, 1.0, span)
+    out = np.where(flat, v1 if side == "right" else v0, out)
+    if n == 1:
+        return np.full(len(xs), values[0])
+    return np.where(beyond, values[-1] if side == "right" else values[0], out)
+
+
 def section_areas(design, ground):
     """Return (cut area, fill area, low offset, high offset) over the common range."""
     design, ground = SectionLine(design), SectionLine(ground)
     low, high = max(design.low, ground.low), min(design.high, ground.high)
     if high <= low:
         return None
-    xs = sorted({low, high} | {x for x in design.offsets + ground.offsets if low < x < high})
-    cut = fill = 0.0
-    for x0, x1 in zip(xs, xs[1:]):
-        d0 = design.at(x0, "right") - ground.at(x0, "right")
-        d1 = design.at(x1, "left") - ground.at(x1, "left")
-        width = x1 - x0
-        if d0 * d1 < 0:
-            t = d0 / (d0 - d1)
-            first, second = abs(d0) * t * width / 2.0, abs(d1) * (1 - t) * width / 2.0
-            if d0 > 0:
-                fill, cut = fill + first, cut + second
-            else:
-                cut, fill = cut + first, fill + second
-        else:
-            area = abs(d0 + d1) * width / 2.0
-            if d0 + d1 > 0:
-                fill += area
-            else:
-                cut += area
-    return cut, fill, low, high
+    do, dv = np.asarray(design.offsets, float), np.asarray(design.values, float)
+    go, gv = np.asarray(ground.offsets, float), np.asarray(ground.values, float)
+    inner = np.concatenate([do, go])
+    xs = np.unique(np.concatenate([[low, high], inner[(inner > low) & (inner < high)]]))
+    if len(xs) < 2:
+        return 0.0, 0.0, low, high
+    x0, x1 = xs[:-1], xs[1:]
+    d0 = _values_at(do, dv, x0, "right") - _values_at(go, gv, x0, "right")
+    d1 = _values_at(do, dv, x1, "left") - _values_at(go, gv, x1, "left")
+    width = x1 - x0
+    cross = d0 * d1 < 0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(cross, d0 / np.where(cross, d0 - d1, 1.0), 0.0)
+    first = np.abs(d0) * t * width / 2.0
+    second = np.abs(d1) * (1 - t) * width / 2.0
+    whole = np.abs(d0 + d1) * width / 2.0
+    fill = np.where(cross, np.where(d0 > 0, first, second), np.where(d0 + d1 > 0, whole, 0.0)).sum()
+    cut = np.where(cross, np.where(d0 > 0, second, first), np.where(d0 + d1 > 0, 0.0, whole)).sum()
+    return float(cut), float(fill), low, high
 
 
 def _hinge_from_geometry(design, flat_ratio):

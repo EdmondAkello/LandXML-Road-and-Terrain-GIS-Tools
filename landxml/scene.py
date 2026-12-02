@@ -348,10 +348,13 @@ class SceneWriter:
             "color": color or default[0], "width": width or default[1],
             "lift": default[2] if lift is None else lift, "properties": properties or {}})
 
-    def label(self, text, position, lift=3.0, kind="label"):
+    def label(self, text, position, lift=3.0, kind="label", layers=None):
+        """A callout; with ``layers`` (surface ids) the viewer hides it when all of them are hidden."""
         point = np.asarray(position, float)[:3] - self.origin
-        self.scene["labels"].append({"text": str(text), "position": [round(float(v), 4) for v in point],
-                                     "lift": float(lift), "kind": kind})
+        item = {"text": str(text), "position": [round(float(v), 4) for v in point], "lift": float(lift), "kind": kind}
+        if layers:
+            item["layers"] = [str(layer) for layer in layers]
+        self.scene["labels"].append(item)
 
     def views(self, views, target=None, size=None):
         """Add views aimed at ``target`` (absolute; default the scene centre); the default distance

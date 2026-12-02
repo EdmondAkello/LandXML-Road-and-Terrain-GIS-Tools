@@ -470,7 +470,8 @@ class InteropTests(unittest.TestCase):
                         pts = np.array(etw.points)
                         self.assertGreater(len(pts), 10)
                         if target == "civil3d":                   # imported as feature lines, not 3D polylines
-                            text = open(out, encoding="utf-8").read()
+                            with open(out, encoding="utf-8") as stream:
+                                text = stream.read()
                             self.assertIn('<Feature code="FeatureLine" source="Autodesk Civil 3D">', text)
                             self.assertIn('<PlanFeatures name="Siteless FeatureLines">', text)
                             self.assertNotIn('label="site"', text)
@@ -478,6 +479,44 @@ class InteropTests(unittest.TestCase):
                     names = [e.attrib.get("name") for e in root.iter() if e.tag.endswith("Surface")]
                     self.assertIn("EG", names)                        # the ground over the footprint
             self.assertLess(sizes[("alignment", "civil3d")], sizes[("corridor", "civil3d")])
+
+    def test_stations_a_hair_apart_are_one_station(self):
+        """A key point 0.1 mm from another (a PVI written to four decimals beside the alignment end) gave Civil 3D a
+        zero-length feature-line segment it could not import and duplicate surface points; one is kept, the
+        alignment's end exactly."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = straight_road(os.path.join(tmp, "s.xml"))
+            project = simple_project(path, [{"type": "lane", "width": 3.5}, {"type": "shoulder", "width": 1.5},
+                                            {"type": "daylight"}])
+            project["stations"]["extra"] = [100.0001, 100.003, 199.9999]
+            result = cb.build_corridor(project)
+            gaps = np.diff(result.stations)
+            self.assertGreaterEqual(gaps.min(), cb.MIN_STATION_GAP)
+            self.assertAlmostEqual(result.stations[-1], 200.0, places=6)
+            out = cb.write_corridor_landxml(result, os.path.join(tmp, "c.xml"), True, "civil3d")
+            with open(out, encoding="utf-8") as stream:
+                text = stream.read()
+            import re
+            for a_, b_ in re.findall(r"<Start>([^<]+)</Start><End>([^<]+)</End>", text):
+                a3, b3 = np.array(a_.split(), float), np.array(b_.split(), float)
+                self.assertGreater(np.hypot(*(a3[:2] - b3[:2])), 1e-3)
+            for surface in load_document(out).root.iter():
+                if surface.tag.endswith("Pnts"):
+                    xy = [tuple(np.round(np.array(p.text.split(), float)[:2], 4)) for p in surface]
+                    self.assertEqual(len(xy), len(set(xy)))          # no duplicate points for Civil 3D to ignore
+
+    def test_merge_duplicate_points_and_thin_profile(self):
+        xyz = np.array([[0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 0, 2], [1, 1, 1]], float)
+        faces = np.array([[0, 1, 2], [3, 4, 2], [1, 3, 4]])
+        merged, kept = cb.merge_duplicate_points(xyz, faces)
+        self.assertEqual(len(merged), 4)
+        self.assertEqual(kept.tolist(), [[0, 1, 2], [1, 3, 2]])        # the face across the two copies collapses
+        x = np.arange(0, 50.5, 0.5)
+        z = np.where(x < 20, 100 + 0.02 * x, 100.4 + 0.1 * (x - 20)) + 0.0004 * np.sin(x)
+        tx, tz = cb.thin_profile(x, z, 0.001)
+        self.assertLess(len(tx), len(x) / 3)
+        self.assertLess(np.abs(np.interp(x, tx, tz) - z).max(), 0.001 + 1e-9)
+        self.assertEqual((tx[0], tx[-1]), (x[0], x[-1]))
 
     def test_openroads_file_and_feature_line_start(self):
         from landxml_plugin.landxml.plan_design import PlanDesign, profile_from_points, simplify

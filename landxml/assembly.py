@@ -351,14 +351,16 @@ def _first_hit(path, gd, gz, cut):
         ok = np.isfinite(diff)
         if not ok.any():
             continue
-        for j in range(len(ds) - 1):
-            a, b = diff[j], diff[j + 1]
-            if not (math.isfinite(a) and math.isfinite(b)):
-                continue
-            if a > 0 >= b or (a == 0 and b < 0):              # touching the ground and then going past it counts
-                t = a / (a - b) if a != b else 0.0
-                d = ds[j] + t * (ds[j + 1] - ds[j])
-                return d, z0 + (z1 - z0) * (d - d0) / (d1 - d0), k
+        a, b = diff[:-1], diff[1:]
+        with np.errstate(invalid="ignore"):
+            # touching the ground and then going past it counts
+            crossing = np.isfinite(a) & np.isfinite(b) & (((a > 0) & (b <= 0)) | ((a == 0) & (b < 0)))
+        if crossing.any():
+            j = int(np.argmax(crossing))
+            a, b = float(a[j]), float(b[j])
+            t = a / (a - b) if a != b else 0.0
+            d = float(ds[j] + t * (ds[j + 1] - ds[j]))
+            return d, z0 + (z1 - z0) * (d - d0) / (d1 - d0), k
     return None
 
 
@@ -615,9 +617,13 @@ def course_shapes(spans, buildups, outer, options):
 def _shoelace(ring):
     if len(ring) < 3:
         return 0.0
-    x = np.array([p[0] for p in ring])
-    y = np.array([p[1] for p in ring])
-    return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2.0)
+    total = 0.0                       # plain floats: rings are short and numpy's per-call cost dominated builds
+    x0, y0 = ring[-1][0], ring[-1][1]
+    for p in ring:
+        x1, y1 = p[0], p[1]
+        total += x0 * y1 - x1 * y0
+        x0, y0 = x1, y1
+    return float(abs(total) / 2.0)
 
 
 # ----------------------------------------------------------------------------------------------------------------

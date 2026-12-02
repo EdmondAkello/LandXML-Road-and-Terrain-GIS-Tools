@@ -72,6 +72,7 @@
   .rvpin svg { display: block; }
   .rvpin.sel svg { transform: scale(1.25); transform-origin: 50% 100%; }
   .rvpin span { position: absolute; left: 0; right: 0; top: 4px; text-align: center; color: #fff; font: 700 11px system-ui, sans-serif; }
+  #rvauthor.ask { outline: 2px solid var(--amber, #e39a26); background: #fff7e8; }
   #rvcard { position: absolute; right: 12px; top: 58px; width: 340px; max-height: calc(100% - 80px); overflow-y: auto; z-index: 7; display: none;
             background: #fff; border: 1px solid #c9ced6; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 12px 14px; box-sizing: border-box; }
   #rvcard h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
@@ -362,6 +363,7 @@ const LINE_NAMES = { daylight: "Daylight line", platform_outline: "Platform outl
   batter_edge: "Batter", road: "Road", alignment: "Alignment", feature_line: "Feature line", breakline: "Breakline",
   contour: "Contour", index_contour: "Index contour", section: "Cross-section", vector: "Vector layer", boundary: "Surface boundary" };
 const XRAY = new Set(["alignment", "road"]);
+const DRIVER_HIDES = new Set([...XRAY, "feature_line", "breakline"]);   // the driver sees the road, not its linework
 function fail(text) { const e = document.getElementById("error"); e.textContent = text; e.style.display = "flex"; }
 if (!gl) fail("This browser cannot show WebGL 2 graphics. Open the file in a current Chrome, Edge or Firefox.");
 
@@ -408,11 +410,13 @@ function program(vs, fs) {
 }
 const meshProgram = program(`#version 300 es
   in vec3 p; in vec3 n; in vec3 c; in vec2 r; uniform mat4 mvp; uniform float ve; uniform float lift;
-  out vec3 vc; out vec3 vn; out vec2 vr; out vec3 vt; out vec2 vw; out float vz; out vec2 vxy;
+  out vec3 vc; out vec3 vn; out vec2 vr; out vec3 vt; out vec2 vw; out float vz; out vec2 vxy; out vec3 vp;
   void main() { vc = c; vr = r; vt = normalize(n); vw = p.xy; vxy = p.xy; vz = p.z + lift; vn = normalize(vec3(n.x * ve, n.y * ve, n.z));
+    vp = vec3(p.x, p.y, (p.z + lift) * ve);
     gl_Position = mvp * vec4(p.x, p.y, (p.z + lift) * ve, 1.0); }`,
   `#version 300 es
-  precision highp float; in vec3 vc; in vec3 vn; in vec2 vr; in vec3 vt; in vec2 vw; in float vz; in vec2 vxy; uniform float alpha;
+  precision highp float; in vec3 vc; in vec3 vn; in vec2 vr; in vec3 vt; in vec2 vw; in float vz; in vec2 vxy; in vec3 vp; uniform float alpha;
+  uniform vec3 eyeP;
   uniform int clipOn; uniform vec3 clipPlane;
   uniform int terrain; uniform vec2 zr; uniform float zo; uniform int contours; uniform float cint; uniform float cmaj; uniform vec3 cContour;
   uniform float metresToHorizontal; uniform int road; uniform vec3 roadW; uniform vec3 cAsphalt; uniform vec3 cShoulder; uniform vec3 cVerge; uniform vec3 cBatter; uniform vec3 cLine; uniform int fogOn; uniform float fogNear; uniform float fogFar;
@@ -472,7 +476,9 @@ const meshProgram = program(`#version 300 es
       col = groundTexture(tint((zabs - zr.x) / max(zr.y - zr.x, 1e-3)), vw / max(metresToHorizontal, 1e-6), steepness);
     }
     else if (terrain == 2) col = vec3(0.74, 0.75, 0.77);
-    vec3 nn = normalize(gl_FrontFacing ? vn : -vn);
+    // lit on the side the eye is on: the winding of a triangle (which varies between exporters, and within a
+    // ladder-triangulated corridor) must not decide it, or faces wound the other way shade dark from above
+    vec3 nn = normalize(dot(vn, eyeP - vp) >= 0.0 ? vn : -vn);
     float l = 0.42 + 0.48 * max(dot(nn, normalize(vec3(-0.45, 0.35, 0.82))), 0.0) + 0.18 * max(dot(nn, normalize(vec3(0.6, -0.5, 0.4))), 0.0);
     if (terrain > 0) l = 0.30 + 0.78 * max(dot(nn, normalize(vec3(-0.5, 0.45, 0.74))), 0.0) + 0.12 * max(dot(nn, normalize(vec3(0.6, -0.5, 0.4))), 0.0);  // hillshade: low sun from the north-west
     vec3 lit = col * min(l, 1.12);
@@ -670,6 +676,7 @@ function render(width, height) {
   gl.useProgram(meshProgram);
   gl.uniformMatrix4fv(gl.getUniformLocation(meshProgram, "mvp"), false, mvp);
   gl.uniform1f(gl.getUniformLocation(meshProgram, "ve"), ve);
+  gl.uniform3fv(gl.getUniformLocation(meshProgram, "eyeP"), eye());
   gl.uniform1f(gl.getUniformLocation(meshProgram, "metresToHorizontal"), 1 / horizontalMetres);
   gl.uniform1i(gl.getUniformLocation(meshProgram, "fogOn"), cam.free ? 1 : 0);
   gl.uniform1f(gl.getUniformLocation(meshProgram, "fogNear"), 60.0);
@@ -683,8 +690,9 @@ function render(width, height) {
     if (translucent) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
     // ground (existing, context) sits a step further back than designs, so where the two meet at a
     // daylight line or platform edge the design wins cleanly instead of flickering in a saw-tooth
-    const back = ["existing", "context"].includes(s.info.role) || (s.info.role === "surface" && isGround(s)) ? 4 : 1;
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(back, back);
+    // (every ground: LandXML existing ground, context surfaces, DEM rasters and the ground kept under designs)
+    const back = isGround(s) ? 4 : 1;
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(back, back * 4);
     gl.uniform1f(gl.getUniformLocation(meshProgram, "lift"), s.info.lift || 0);
     gl.uniform1f(gl.getUniformLocation(meshProgram, "alpha"), s.opacity);
     gl.uniform1i(gl.getUniformLocation(meshProgram, "road"), s.road ? 1 : 0);
@@ -721,7 +729,7 @@ function render(width, height) {
   // coincident line lies cleanly on top of the wider one under it.
   gl.depthMask(false);
   for (const l of linesByWidth) {
-    if (!kinds[l.kind].visible || (cam.free && XRAY.has(l.kind))) continue;     // the driver sees the road, not its centreline
+    if (!kinds[l.kind].visible || (cam.free && DRIVER_HIDES.has(l.kind))) continue;     // the driver sees the road, not its linework
     gl.uniform1f(gl.getUniformLocation(lineProgram, "lift"), l.lift);
     gl.uniform1f(gl.getUniformLocation(lineProgram, "width"), l.width * 0.5 * px);
     gl.uniform3fv(gl.getUniformLocation(lineProgram, "color"), l.color);
@@ -758,9 +766,18 @@ for (const l of S.labels) { const e = document.createElement("div"); e.className
 let showLabels = true;
 // Callouts: labels sit in columns left and right of the labelled points, joined to them by leaders,
 // so they never cover the model where the points are.
+function labelShown(l) {
+  // older scenes name no layers: their structure callouts follow the structure layers
+  const ids = l.layers || (l.kind === "structure" ? surfaces.filter(s => isProposed(s.info)).map(s => s.info.id) : null);
+  if (!ids || !ids.length) return true;
+  const own = surfaces.filter(s => ids.includes(s.info.id));
+  return !own.length || own.some(s => s.visible);
+}
+function isProposed(info) { return !!info.proposed || (info.role === "solid" && /^structures/.test(info.id || "")); }
 function labelPositions(mvp, width, height, k = 1, screen = false) {
   const pts = [], out = [], taken = [];
   S.labels.forEach((l, i) => {
+    if (!labelShown(l)) return;                 // a structure's callout hides with its layers
     const p = project(mvp, [l.position[0], l.position[1], l.position[2]], width, height);
     if (!p || p[0] < 0 || p[1] < 0 || p[0] > width || p[1] > height) return;
     const w = (l.text.length * 6.2 + 10) * k;
@@ -1006,10 +1023,25 @@ const stationLabel = (unitInfo[(stationUnit || "").toLowerCase()] || [1, "unknow
 stationInput.placeholder = `Station [${stationLabel}], e.g. ${stationText(1250)}`;
 stationInput.setAttribute("aria-label", `Station [${stationLabel}]`);
 const layersDiv = document.getElementById("layers");
+const proposed = surfaces.filter(s => isProposed(s.info));
+let proposedAll = null;
 for (const s of surfaces) {
+  if (proposed.length && s === proposed[0]) {     // one switch for every proposed structure (bridges, piers, culverts)
+    const head = document.createElement("div"); head.className = "row";
+    head.innerHTML = `<label style="font-weight:600"><input type="checkbox" id="proposedall" checked> Proposed structures</label>`;
+    proposedAll = head.querySelector("input");
+    proposedAll.onchange = e => { for (const q of proposed) { q.visible = e.target.checked; q.box.checked = q.visible; } draw(); };
+    layersDiv.appendChild(head);
+  }
   const row = document.createElement("div"); row.className = "row";
+  if (isProposed(s.info)) row.style.paddingLeft = "14px";
   row.innerHTML = `<label><input type="checkbox" ${s.visible ? "checked" : ""}> ${s.info.name}</label><input type="range" min="0.2" max="1" step="0.05" value="${s.opacity}" style="width:70px" title="Opacity">`;
-  row.querySelector("input[type=checkbox]").onchange = e => { s.visible = e.target.checked; draw(); };
+  s.box = row.querySelector("input[type=checkbox]");
+  s.box.onchange = e => {
+    s.visible = e.target.checked;
+    if (proposedAll && isProposed(s.info)) { const on = proposed.filter(q => q.visible).length; proposedAll.checked = on > 0; proposedAll.indeterminate = on > 0 && on < proposed.length; }
+    draw();
+  };
   row.querySelector("input[type=range]").oninput = e => { s.opacity = +e.target.value; draw(); };
   layersDiv.appendChild(row);
 }
@@ -1778,10 +1810,19 @@ function whereText(c) {
   if (a.surface) bits.push(`on ${a.surface}`);
   return bits.join(" · ");
 }
-function camState() { return { target: cam.target.slice(), azimuth: cam.azimuth, elevation: cam.elevation, distance: cam.distance, ve,
+function camState() {
+  // while driving through, the driver's camera is kept as the same view seen from an orbit (looking at the
+  // point the driver looks at, from where the driver sits), so View brings it back after leaving the drive
+  if (cam.free) {
+    const e = cam.free.eye, t = cam.free.target, d = [e[0] - t[0], e[1] - t[1], e[2] - t[2]], r = Math.hypot(...d) || 1;
+    return { target: [t[0], t[1], t[2] / (ve || 1)], azimuth: Math.atan2(d[0], d[1]), elevation: Math.asin(Math.max(-1, Math.min(1, d[2] / r))),
+             distance: r, ve, cut: null };
+  }
+  return { target: cam.target.slice(), azimuth: cam.azimuth, elevation: cam.elevation, distance: cam.distance, ve,
   cut: sectionCut.on ? { station: cutStation, flip: sectionCut.flip, path: cutPath() && cutPath().name } : null }; }
 function goTo(c) {
   const v = c.view;
+  if (cam.free) stopDrive(true);
   if (v) {
     if (v.cut && paths.length) { $("rvcutpath").value = paths.indexOf(pathNamed(v.cut.path)); setCut(v.cut.station, true, v.cut.flip); }
     else if (sectionCut.on) setCut(cutStation, false);
@@ -1887,11 +1928,17 @@ function showMeasure() {
     newComment(measure.a, null, `Measured: ${text.replace(/\n/g, "; ")}`); box.style.display = "none"; measure.a = measure.b = null; setMode(null);
   };
 }
+const unsigned = new Set(); let c_id_next = null;
 function newComment(point, range, text = "") {
   const who = author();
-  if (!($("rvauthor").value || "").trim()) { $("rvauthor").value = who; }
-  const c = { id: uid(), created: stamp(), updated: stamp(), author: who, title: "", text, category: store.get("lxreview:category") || "Geometry",
+  if (!($("rvauthor").value || "").trim() && !store.get("lxreview:author")) {
+    // no name yet: the comment is signed 'Reviewer' until one is given, then takes it (this session's comments)
+    unsigned.add(c_id_next = uid());
+    $("rvauthor").classList.add("ask"); toast("Add your name under Review: your comments will carry it.");
+  }
+  const c = { id: c_id_next || uid(), created: stamp(), updated: stamp(), author: who, title: "", text, category: store.get("lxreview:category") || "Geometry",
               priority: "Medium", status: "Open", anchor: point, range, view: camState(), thread: [], markup: null };
+  c_id_next = null;
   change(() => review.comments.push(c));
   open(c.id, true);
 }
@@ -2039,7 +2086,20 @@ $("rvfstatus").innerHTML += STATUSES.map(s => `<option>${s}</option>`).join("");
 for (const id of ["rvfstatus", "rvfcat", "rvsort"]) $(id).onchange = refresh;
 $("rvsearch").oninput = refresh;
 $("rvauthor").value = store.get("lxreview:author") || "";
-$("rvauthor").onchange = e => store.set("lxreview:author", e.target.value.trim());
+$("rvauthor").onchange = e => {
+  const name = e.target.value.trim();
+  store.set("lxreview:author", name);
+  e.target.classList.remove("ask");
+  if (!name || !unsigned.size) return;
+  // comments made here before the name was given (and their sketches and replies) take it
+  change(() => { for (const c of review.comments) if (unsigned.has(c.id)) {
+    if (c.author === "Reviewer") c.author = name;
+    if (c.markup && c.markup.author === "Reviewer") c.markup.author = name;
+    for (const t of c.thread) if (t.author === "Reviewer") t.author = name;
+    c.updated = stamp();
+  } });
+  unsigned.clear();
+};
 
 // ---------------------------------------------------------------- saving, merging, register, report
 const baseName = () => (document.title || "scene").replace(/[^\w.-]+/g, "_").replace(/_review.*$/, "");

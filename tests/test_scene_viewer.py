@@ -80,5 +80,28 @@ class PackTests(unittest.TestCase):
         self.assertLess(packed, 0.6 * raw * 4 / 3)                 # well under the plain base64 it replaces
 
 
+
+class LabelAndTemplateTests(unittest.TestCase):
+    def test_structure_callouts_name_their_layers(self):
+        import tempfile
+        from landxml_plugin.landxml.scene import SceneWriter
+
+        with tempfile.TemporaryDirectory() as folder:
+            writer = SceneWriter(folder, [0, 0, 0], {"horizontal": "meter", "vertical": "meter"}, {"authid": "", "wkt": ""},
+                                 {"file": "", "surfaces": []})
+            writer.label("Proposed bridge 100-160", (1, 2, 3), 2.0, "structure", layers=["structures_bridge_deck"])
+            writer.label("0+100", (1, 2, 3), 0.0, "station")
+            self.assertEqual(writer.scene["labels"][0]["layers"], ["structures_bridge_deck"])
+            self.assertNotIn("layers", writer.scene["labels"][1])
+
+    def test_viewer_lights_by_the_eye_and_switches_proposed_structures(self):
+        text = (ROOT / "landxml" / "viewer.html").read_text(encoding="utf-8")
+        self.assertIn("dot(vn, eyeP - vp)", text)              # not gl_FrontFacing: the winding must not darken faces
+        self.assertNotIn("gl_FrontFacing ? vn", text)
+        self.assertIn('id="proposedall"', text)
+        self.assertIn("function labelShown(l)", text)
+        self.assertIn('"feature_line", "breakline"', text)      # the driver does not see the linework
+
+
 if __name__ == "__main__":
     unittest.main()

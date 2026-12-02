@@ -54,6 +54,17 @@ AUTO_MARGIN = 20.0       # surrounding terrain beyond a generated road's batter 
 AUTO_CORRIDOR = 60.0     # Auto width either side of a scene-area alignment that is not a generated road
 DEFAULT_VIEWS = "sw: -0.6, -0.8, 0.55; se: 0.8, -0.5, 0.6"
 GROUP_ID = "reports"
+# ground left under a design's edge is set this far below it (file units) rather than level with it, so the
+# viewer never draws the two in the same place (which showed as dark triangles flickering on the road)
+GROUND_CLEARANCE = 0.02
+
+
+def structure_layer(tag):
+    """The scene surface id of a group of generated structures ('Bridge deck' -> 'structures_bridge_deck')."""
+    return "structures" if tag == "Structures (concept)" else "structures_" + tag.lower().replace(" ", "_")
+
+
+BRIDGE_LAYERS = tuple(structure_layer(t) for t in ("Bridge deck", "Piers and abutments", "Pile caps"))
 SURFACE_COLOURS = ["#cfd8c4", "#b8c7d9", "#d9c7b8", "#c4d8d3", "#d8d0c4"]
 VERTICAL_UNITS = [("As declared in the file", None), ("Metre", "meter"), ("International foot", "foot"),
                   ("US survey foot", "USSurveyFoot")]
@@ -733,6 +744,67 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
         return None
 
     @staticmethod
+    def _finished_cover(path, method, params, name, finished, fb, share=0.6):
+        """The name of a finished road surface covering most of alignment ``name`` (None if none does)."""
+        try:
+            lines = centerlines_3d(path, 5.0, name, None, fb.isCanceled, max_step=10.0)
+        except (ValueError, QgsProcessingException):
+            return None
+        if not lines:
+            return None
+        centre = transform_vertices(np.asarray(lines[0][3], float), method=method, **params)
+        for mesh in finished:
+            covered = np.isfinite(TinIndex(mesh[3], mesh[4]).sample(centre[:, :2]))
+            if covered.mean() >= share:
+                return mesh[1]
+        return None
+
+    @staticmethod
+    def _design_paint(path, method, params, xyz, faces, station, offset, far, style, road_path, horizontal,
+                      vertical_factor, fb):
+        """A 'road' style without widths: the carriageway, shoulders and lanes read from the design (its coded
+        feature lines, else the flat formation of the surface), the offsets remapped so the viewer paints them.
+        Returns (offsets, style)."""
+        from .landxml import road_paint as rp
+        from .landxml.features import read_line_features
+        from .landxml.parser import load_document
+
+        metre = 1.0 / LINEAR_UNITS[horizontal.lower()][0]          # one metre in output units
+        try:
+            records, _warnings = read_line_features(load_document(path).root)
+        except (OSError, ValueError):
+            records = []
+        lines = []
+        for record in records:
+            kind = rp.classify(record.feature_code, record.properties.get("code"), record.name, record.description)
+            if kind is None or len(record.points) < 2:
+                continue
+            points = np.array([tuple(p[:2]) + (0.0,) for p in record.points], float)
+            lines.append((kind, transform_vertices(points, method=method, **params)))
+        path_xy, path_stations = road_path[1][:, :2], road_path[2]
+
+        def project(xy):
+            return station_offset(xy, path_xy, path_stations, max_distance=60.0 * metre)
+        edges = rp.edges_from_lines(lines, project, max_distance=60.0 * metre) if lines else rp.Edges()
+        if not edges:
+            index = TinIndex(xyz, faces)
+            edges = rp.edges_from_surface(lambda q: index.sample(q) * vertical_factor, path_xy, path_stations,
+                                          step=5.0 * metre, reach=60.0 * metre, spacing=0.25 * metre)
+        if not edges:
+            fb.pushInfo(f"The road widths could not be read from the design: painted with the default "
+                        f"{style['carriageway']:g} carriageway and {style['shoulder']:g} shoulders.")
+            return offset, style
+        mapped, carriageway, shoulder, lanes, note = rp.paint(station, np.where(far, np.nan, offset), edges,
+                                                              default_shoulder=style["shoulder"],
+                                                              default_lane=3.5 * metre)
+        fb.pushInfo(note)
+        mapped = np.where(far | ~np.isfinite(mapped), 1e6, mapped)
+        painted = ss.road_style(carriageway, shoulder, lanes, design=True)
+        painted["classes"][0]["label"] = f"Carriageway from the design, typically {carriageway:.2f}"
+        painted["classes"][1]["label"] = f"Shoulders from the design, typically {shoulder:.2f}"
+        return mapped, painted
+
+    @staticmethod
     def _ground_profile(path, name):
         """f(stations) -> surveyed ground levels (NaN outside the profile), or None."""
         from .landxml.longsection import default_pair, read_alignment_profiles
@@ -1043,8 +1115,8 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                     continue
                 item = next((given[k] for k in given if first_row <= k < after), None) or {}
                 middle_row = rows[len(rows) // 2]
-                self._synthetic_labels.append((f"Bridge {stations[rows[0]]:.0f}–{stations[rows[-1]]:.0f}",
-                                               tuple(centre[middle_row])))
+                self._synthetic_labels.append((f"Proposed bridge {stations[rows[0]]:.0f}–{stations[rows[-1]]:.0f}",
+                                               tuple(centre[middle_row]), list(BRIDGE_LAYERS)))
                 text, _piers = bridge(builder, centre, stations, normal, rows, item.get("deck_width") or 2 * edge + 1.0 / h,
                                       item.get("span") or default_span, ground_at, depth=item.get("deck_depth"),
                                       spans=item.get("spans"), piers=item.get("piers"),
@@ -1080,7 +1152,8 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                                      ground_at, record=channels, horizontal_unit=horizontal_unit, vertical_unit=vertical_unit))
                 size = (f"{item['cells']} x {item['span']:g} {length_label} pipe" if item["kind"] == "pipe"
                         else f"{item['cells']} x {item['span']:g} {length_label} x {item['rise']:g} {depth_label} box")
-                self._synthetic_labels.append((f"{item['id']} {size}", (point[0], point[1], point[2])))
+                self._synthetic_labels.append((f"Proposed {item['id']} {size}", (point[0], point[1], point[2]),
+                                               ["structures"]))
                 culverts.append(s)
                 n = normal[i - 1]
                 along = np.array([n[1], -n[0]])
@@ -1190,7 +1263,7 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
             inside = np.isfinite(under)
             removed = inside[gfaces].all(axis=1)
             snapped = gxyz.copy()
-            snapped[inside, 2] = np.minimum(snapped[inside, 2], under[inside])
+            snapped[inside, 2] = np.minimum(snapped[inside, 2], under[inside] - GROUND_CLEARANCE)
             meshes[index] = (*mesh[:3], snapped, gfaces, *mesh[5:])
             if removed.any():
                 # the hidden "before" copy only has to show the ground under the roads: the original
@@ -1411,7 +1484,13 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
         rasters = self.parameterAsLayerList(p, "RASTERS", c)
         if not surfaces and not rasters:
             if path and read_catalog(path).surfaces:
-                surfaces = [(name, "", "") for name in read_catalog(path).surfaces]
+                # nothing chosen: a finished design (ground and a top surface) is shown as ground and road
+                from .landxml.road_paint import default_surfaces
+                surfaces, note = default_surfaces(read_catalog(path).surfaces)
+                if note and not any(read_catalog(path).design_profiles.values()):     # a road style needs a profile
+                    surfaces = [(name, "", "") for name in read_catalog(path).surfaces]
+                elif note:
+                    fb.pushInfo(note)
             elif not path:
                 raise QgsProcessingException("Choose LandXML surfaces or DEM rasters to render.")
         if surfaces and not path:
@@ -1514,7 +1593,7 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                 removed |= inside[faces].all(axis=1)
                 # ground above the design comes down to it (so it cannot show through); ground below stays,
                 # so a wall's foot does not pull the ground up into spikes
-                xyz[inside, 2] = np.minimum(xyz[inside, 2], under[inside])
+                xyz[inside, 2] = np.minimum(xyz[inside, 2], under[inside] - GROUND_CLEARANCE)
             if removed.any():
                 uxyz, ufaces, _u = _compact(mesh[3], faces[removed])
                 unders.append((mesh[0], mesh[1], uxyz, ufaces, mesh[5]))
@@ -1536,7 +1615,14 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
         built, outside = 0, []
         self._built_roads = []
         self._synthetic_paths = []
+        finished = [m for m in meshes if m[5].get("attribute") == "road"]       # finished roads from the file
         for synthetic_name in wanted_roads:
+            covering = self._finished_cover(path, method, params, synthetic_name, finished, fb) if finished else None
+            if covering:
+                fb.pushInfo(f"'{synthetic_name}': the finished road '{covering}' already covers it, so no feasibility "
+                            "road is generated there (two road surfaces in one place flicker in the viewer). Untick "
+                            f"'Generate a feasibility road', or leave '{covering}' out, to choose one.")
+                continue
             try:
                 self._synthetic(p, c, fb, path, method, params, area, meshes, unders, vertical_factor, synthetic_name,
                                 first=not built, horizontal_unit=horizontal, vertical_unit=vertical, station_unit=doc.horizontal_unit)
@@ -1557,7 +1643,7 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                 beyond.append(source[0])
         if beyond:
             fb.pushInfo("Other roads outside the scene area, left out: " + ", ".join(f"'{n}'" for n in beyond) + ".")
-        if not wanted_roads and not self._built_roads and path and read_catalog(path).alignments:
+        if not wanted_roads and not self._built_roads and path and read_catalog(path).alignments and not finished:
             fb.pushInfo("Terrain scene only: no feasibility road generated (tick 'Generate a feasibility road' and "
                         "choose its alignments to build one; the scene-area alignment only limits the area).")
         elif built:
@@ -1605,6 +1691,9 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                 station, offset = station_offset(xyz, road_path[1][:, :2], road_path[2], max_distance=250.0)
                 far = np.isnan(offset)                      # far from the road: verge colours
                 station, offset = np.where(far, 0.0, station), np.where(far, 1e6, offset)
+                if style.get("design"):
+                    offset, style = self._design_paint(path, method, params, xyz, faces, station, offset, far, style,
+                                                       road_path, horizontal, vertical_factor, fb)
             if style["attribute"] == "road":
                 slope = np.zeros(len(xyz))
                 np.maximum.at(slope, faces.ravel(), np.repeat(ss.triangle_values(xyz, faces, "slope", None, vertical_factor), 3))
@@ -1846,9 +1935,10 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                 continue
             shade = shades.get(tag, shades["Structures (concept)"])
             style = ss.resolve(ss.parse_style("plain #%02x%02x%02x" % shade), None, unit_label)
-            style["classes"][0]["label"] = tag
-            writer.surface("structures" if tag == "Structures (concept)" else "structures_" + tag.lower().replace(" ", "_"), tag, "solid",
+            style["classes"][0]["label"] = f"{tag} (proposed)"
+            writer.surface(structure_layer(tag), f"{tag} (proposed)", "solid",
                            sxyz, sfaces, np.tile(np.array(shade, np.uint8), (len(sxyz), 1)), style)
+            writer.scene["surfaces"][-1]["proposed"] = True
         trees = self._vegetation(p, c, fb, crs, area, meshes)
         if trees is not None:
             writer.vegetation(*trees)
@@ -1919,8 +2009,8 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                 writer.view(name, (-ay, ax, 0.45), centre, 1.3 * max(np.hypot(*chord), 50.0))
         for view_name, direction, target, distance in self._synthetic_views:
             writer.view(view_name, direction, target, distance)
-        for text, point in self._synthetic_labels:            # structures get callouts like platforms do
-            writer.label(text, point, 2.0, "structure")
+        for text, point, layers in self._synthetic_labels:    # structures get callouts like platforms do; a
+            writer.label(text, point, 2.0, "structure", layers=layers)    # callout hides with its layers
         scene = writer.write()
         viewer = write_viewer(os.path.dirname(scene), writer.scene, title=title)
         fb.pushInfo(f"Scene: {len(writer.scene['surfaces'])} surfaces ({total:,} triangles), {len(writer.scene['lines']):,} lines, "

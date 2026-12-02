@@ -251,5 +251,21 @@ class ProfileChecks(unittest.TestCase):
         self.assertAlmostEqual(p.elevation(200), 104.0 - 0.04 * 100 / 8)       # mid-ordinate A L / 8 below the PVI
 
 
+class NumberFormatTests(unittest.TestCase):
+    def test_fast_format_matches_fixed_six_decimals(self):
+        import math
+        import random
+        from landxml_plugin.landxml.writer import _fmt
+
+        def reference(v):
+            return f"{v:.6f}".rstrip("0").rstrip(".") if math.isfinite(v) else "INF"
+        random.seed(7)
+        values = [random.uniform(-1e7, 1e7) for _ in range(20000)] + [random.uniform(-5, 5) for _ in range(20000)]
+        values += [0.0, -0.0, 1e-7, -1e-7, 5e-7, 1.5e-6, 2.5, 1e16, 123456789.1234565, float("inf")]
+        values += [round(random.uniform(-100, 100), k) for k in range(8) for _ in range(2000)]
+        for v in values:
+            self.assertEqual(_fmt(v), reference(v), v)
+
+
 if __name__ == "__main__":
     unittest.main()
