@@ -230,8 +230,7 @@ class GradingEditorDock(QgsDockWidget):
                                    "chosen by you or the project, never guessed")
         self.crs_widget.crsChanged.connect(self._crs_chosen)
         self.ground = QgsMapLayerComboBox()
-        self.ground.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer if hasattr(QgsMapLayerProxyModel, "Filter")
-                               else QgsMapLayerProxyModel.RasterLayer)
+        self.ground.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)   # the scoped enum exists from QGIS 3.44, the minimum
         self.ground.setAllowEmptyLayer(True)
         self.ground.setToolTip("Existing ground: a DEM layer in the project, in any CRS (it is resampled into the "
                                "design CRS)")
