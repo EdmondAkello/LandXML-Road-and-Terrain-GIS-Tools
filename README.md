@@ -1,16 +1,45 @@
 # LandXML Road & Terrain GIS Tools
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23402501.svg)](https://doi.org/10.5281/zenodo.23402501)
+![A synthetic road in the plugin's offline 3D viewer: the road on its cut and fill, over vegetated terrain](docs/readme/cover.jpg)
+
+[![QGIS plugin](https://img.shields.io/badge/QGIS%20plugin-LandXML%20Road%20%26%20Terrain-589632?logo=qgis)](https://plugins.qgis.org/plugins/landxml_tin_to_geotiff/)
 [![tests](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools/actions/workflows/tests.yml/badge.svg)](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools/actions/workflows/tests.yml)
+![QGIS 3.44 – 4.x](https://img.shields.io/badge/QGIS-3.44%20%E2%80%93%204.x-589632)
+[![Release](https://img.shields.io/github/v/release/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools)](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools/releases)
+![License GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23402501.svg)](https://doi.org/10.5281/zenodo.23402501)
 
-> **Inspect, view, review and quantify Civil 3D and OpenRoads LandXML in QGIS 3.44 and 4: terrain, alignments, profiles and corridors, a profile and cross-section viewer, a geometric design review against Kenya RDM 1.3 or AASHTO 2018, and earthwork quantities from the TIN.**
+> **Road design, site grading and 3D review in QGIS 3.44 and 4, with Civil 3D and OpenRoads LandXML: read terrain, alignments, profiles and corridors; design a road from plan to corridor; quantify earthworks; check the geometry against Kenya RDM 1.3 or AASHTO 2018; and share the design as an offline 3D scene that reviewers comment on.**
 
-<p align="center">
-  <img src="docs/user-guide/figures/fig_viewer_sections.png" alt="Profile Viewer: design and existing profiles with cut and fill, and a corridor cross-section" width="32%">
-  <img src="docs/user-guide/figures/fig_review_sheet.png" alt="A3 plan and profile sheet from the geometric design review" width="38%">
-  <img src="docs/user-guide/figures/fig_grading_map.png" alt="Site grading cut and fill depth map" width="27%">
-</p>
-<p align="center"><sub>Profile Viewer with a cross-section · plan and profile sheet from the design review · site grading cut and fill. All from the synthetic demonstration road and site in the user guide.</sub></p>
+**Install:** in QGIS, *Plugins › Manage and Install Plugins*, search **LandXML Road & Terrain**, or *Install from ZIP* with a [release](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools/releases) zip. No extra Python packages.
+
+## Roads
+
+| Profile design and review | Corridor cross-sections |
+|---|---|
+| ![Profile Viewer, Design tab: PVIs, curves from the standard's K values and advisories](docs/user-guide/figures/fig_design_chart.png) | ![Profile Viewer: design and existing profiles with cut and fill, and a corridor cross-section](docs/user-guide/figures/fig_viewer_sections.png) |
+| **Geometric design review (A3 sheet)** | **Road Design Report** |
+| ![A3 plan and profile sheet from the geometric design review](docs/user-guide/figures/fig_review_sheet.png) | ![Road Design Report: plan with curves and spirals](docs/user-guide/figures/fig_report_plan.png) |
+
+Draw the alignment in the **Plan Editor**, design the profile in the **Profile Viewer** (an optimised first profile from the ground, with climbing-lane and escape-ramp advisories), build the corridor in the **Corridor Section Editor** (RDM 1.3 and AASHTO templates, superelevation, widening, pavement build-ups) and send each stage to Civil 3D or OpenRoads. A **Workflow** panel leads from plan to export.
+
+## Site grading
+
+| Cut and fill from the TIN | Platforms in 3D |
+|---|---|
+| ![Site grading cut and fill depth map](docs/user-guide/figures/fig_grading_map.png) | ![Two graded platforms and a pond in the 3D viewer, with platform levels](docs/readme/grading_3d.jpg) |
+
+Exact cut and fill from Civil 3D volume surfaces or design and existing-ground surfaces (each triangle integrated, no grid), platform levels and falls, basin stage–storage, earthwork balance and revision comparison; design surfaces from shapes and DEM to LandXML TIN.
+
+## 3D scenes and design review
+
+| Drive through a finished design | Review comments on the model |
+|---|---|
+| ![Driver's view of a finished corridor, painted with the design's own lane and shoulder widths](docs/readme/drive.jpg) | ![Review comments pinned to the road, a stretch comment and the comment card](docs/readme/review.jpg) |
+
+Every scene is one offline `viewer.html` that opens in any browser: terrain, designs, structures, water and vegetation, a drive-through, a section cut and A3 sheets. Reviewers pin comments, stretches and sketches on the model and send the file back; **Load Review Comments** and **Answer Review Comments** bring them into QGIS and return the designer's replies. A finished corridor needs no settings: the road is painted with the design's own widths.
+
+All images are from the synthetic demonstration road and site in the user guide.
 
 **Highlights**
 
