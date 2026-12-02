@@ -32,6 +32,7 @@ from .sections_algorithm import CrossSectionSheetsAlgorithm
 from .design_report_algorithm import DesignReportAlgorithm
 from .setting_out_algorithm import SettingOutAlgorithm
 from .review_algorithm import DesignReviewAlgorithm
+from .review_comments_algorithm import AnswerReviewCommentsAlgorithm, LoadReviewCommentsAlgorithm
 from .earthworks_algorithm import (
     CorridorQuantitiesAlgorithm,
     ProfileCutFillAlgorithm,
@@ -93,6 +94,8 @@ class LandXMLTinToGeoTIFFProvider(QgsProcessingProvider):
         self.addAlgorithm(DesignReportAlgorithm())
         self.addAlgorithm(SettingOutAlgorithm())
         self.addAlgorithm(DesignReviewAlgorithm())
+        self.addAlgorithm(LoadReviewCommentsAlgorithm())
+        self.addAlgorithm(AnswerReviewCommentsAlgorithm())
         self.addAlgorithm(DesignShapesAlgorithm())
         self.addAlgorithm(DemToTinAlgorithm())
         self.addAlgorithm(CreateSectionProjectAlgorithm())

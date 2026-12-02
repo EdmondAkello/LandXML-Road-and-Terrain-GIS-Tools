@@ -98,7 +98,7 @@ def _role(scene, surface_id):
     return next(item["role"] for item in scene["surfaces"] if item["id"] == surface_id)
 
 
-def write_viewer(folder, scene, path=None, title=None, max_triangles=None):
+def write_viewer(folder, scene, path=None, title=None, max_triangles=None, review=None):
     """Write ``viewer.html`` (or ``path``) for the scene in ``folder``; returns the file path.
 
     With ``max_triangles`` the ground meshes (not designs, structures or water) are thinned in proportion until the scene is
@@ -137,7 +137,14 @@ def write_viewer(folder, scene, path=None, title=None, max_triangles=None):
     with open(TEMPLATE, encoding="utf-8") as stream:
         template = stream.read()
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    text = template.replace("__TITLE__", html.escape(data["title"])).replace("__SCENE__", payload)
+    notes = json.dumps(review or {"version": 1, "comments": [], "views": []}, ensure_ascii=False,
+                       separators=(",", ":")).replace("<", "\\u003c")
+    holder = '<script id="review-data" type="application/json">__REVIEW__</script>'
+    scene_holder = '<script id="scene-data" type="application/json">__SCENE__</script>'
+    head, rest = template.split(scene_holder, 1)                 # exactly once each: the viewer's own code is left alone
+    middle, tail = rest.split(holder, 1)
+    text = (head.replace("__TITLE__", html.escape(data["title"]), 1) + scene_holder.replace("__SCENE__", payload)
+            + middle + holder.replace("__REVIEW__", notes) + tail)
     path = path or os.path.join(folder, "viewer.html")
     with open(path, "w", encoding="utf-8") as stream:
         stream.write(text)

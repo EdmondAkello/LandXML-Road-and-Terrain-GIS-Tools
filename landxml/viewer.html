@@ -18,7 +18,7 @@
   #compass { position: absolute; right: 14px; top: 14px; width: 74px; height: 74px; pointer-events: none; }
   #pick { position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, .93); border: 1px solid #ccc;
           border-radius: 4px; padding: 6px 9px; display: none; font-variant-numeric: tabular-nums; }
-  #hint { position: absolute; left: 12px; top: 10px; color: #666; font-size: 11px; background: rgba(255,255,255,.75); padding: 2px 6px; border-radius: 3px; }
+  #hint { position: absolute; right: 12px; bottom: 10px; color: #666; font-size: 11px; background: rgba(255,255,255,.75); padding: 2px 6px; border-radius: 3px; }
   #panel { width: 300px; flex: none; border-left: 1px solid #d0d0d0; overflow-y: auto; padding: 12px 14px 20px; box-sizing: border-box; background: #fafafa; }
   #panel h1 { font-size: 15px; margin: 0 0 2px; }
   #panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #555; margin: 16px 0 6px; border-bottom: 1px solid #e0e0e0; padding-bottom: 3px; }
@@ -58,6 +58,108 @@
     .row { margin: 6px 0; }
     .lbl { font-size: 11px; }
   }
+
+  /* ---- review: comments, measure, section cut */
+  #rvbar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 6;
+           background: rgba(255,255,255,.96); border: 1px solid #c9ced6; border-radius: 8px; padding: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+  #rvbar button { margin: 0; border: 1px solid transparent; background: transparent; padding: 5px 10px; border-radius: 6px; font-weight: 600; color: #2b3440; }
+  #rvbar button:hover { background: #eef2f7; }
+  #rvbar button.on { background: #1f6feb; color: #fff; }
+  #rvbar .sep { width: 1px; background: #dde2e8; margin: 2px 2px; }
+  #rvlayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #rvsvg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .rvpin { position: absolute; pointer-events: auto; cursor: pointer; transform: translate(-50%, -100%); filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+  .rvpin svg { display: block; }
+  .rvpin.sel svg { transform: scale(1.25); transform-origin: 50% 100%; }
+  .rvpin span { position: absolute; left: 0; right: 0; top: 4px; text-align: center; color: #fff; font: 700 11px system-ui, sans-serif; }
+  #rvcard { position: absolute; right: 12px; top: 58px; width: 340px; max-height: calc(100% - 80px); overflow-y: auto; z-index: 7; display: none;
+            background: #fff; border: 1px solid #c9ced6; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 12px 14px; box-sizing: border-box; }
+  #rvcard h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  #rvcard label.f { display: block; font-size: 11px; color: #5b6575; margin: 7px 0 2px; }
+  #rvcard input[type=text], #rvcard textarea, #rvcard select { width: 100%; box-sizing: border-box; font: inherit; padding: 4px 6px; border: 1px solid #c9ced6; border-radius: 5px; }
+  #rvcard textarea { resize: vertical; }
+  #rvcard .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  #rvcard .where { font-size: 11px; color: #5b6575; background: #f5f7fa; border-radius: 5px; padding: 5px 7px; margin-top: 8px; }
+  #rvcard .thread { margin-top: 10px; border-top: 1px solid #e6e9ee; padding-top: 8px; }
+  #rvcard .msg { margin: 0 0 8px; }
+  #rvcard .msg .who { font-size: 11px; color: #5b6575; }
+  #rvcard .msg .txt { white-space: pre-wrap; background: #f5f7fa; border-radius: 6px; padding: 5px 8px; margin-top: 2px; }
+  #rvcard img.markup { width: 100%; border: 1px solid #dde2e8; border-radius: 6px; margin-top: 8px; cursor: zoom-in; }
+  .rvpill { display: inline-block; font-size: 11px; font-weight: 700; color: #fff; border-radius: 9px; padding: 1px 8px; }
+  .rvbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .rvbtns button { margin: 0; }
+  button.primary { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  button.primary:hover { background: #1a5fd0; }
+  button.danger { color: #b3261e; }
+  #rvmeasure { position: absolute; left: 12px; top: 58px; z-index: 6; display: none; background: #fff; border: 1px solid #c9ced6;
+               border-radius: 8px; padding: 8px 10px; box-shadow: 0 2px 8px rgba(0,0,0,.15); font-variant-numeric: tabular-nums; }
+  #rvtoast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: #263238; color: #fff; padding: 7px 14px;
+             border-radius: 18px; font-size: 12px; z-index: 9; display: none; }
+  #rvlist { max-height: 340px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 6px; background: #fff; }
+  .rvitem { padding: 6px 8px; border-bottom: 1px solid #eef0f3; cursor: pointer; display: flex; gap: 7px; align-items: flex-start; }
+  .rvitem:hover { background: #f3f6fa; } .rvitem.sel { background: #e8f0fe; }
+  .rvitem .n { flex: none; width: 20px; height: 20px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 11px; display: flex; align-items: center; justify-content: center; }
+  .rvitem .t { font-weight: 600; } .rvitem .m { font-size: 11px; color: #5b6575; }
+  #rvcounts { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0; }
+  #rvcounts span { font-size: 11px; border-radius: 9px; padding: 1px 7px; color: #fff; }
+  #rvsaved { font-size: 11px; color: #5b6575; margin-top: 4px; }
+  #rvsketch { position: fixed; inset: 0; z-index: 50; background: rgba(20,24,30,.92); display: none; flex-direction: column; }
+  #rvsketch .tools { display: flex; gap: 6px; padding: 8px; align-items: center; color: #fff; flex-wrap: wrap; }
+  #rvsketch .tools button { margin: 0; }
+  #rvsketch .tools button.on { background: #1f6feb; color: #fff; }
+  #rvsketch canvas { flex: 1; min-height: 0; margin: 0 8px 8px; background: #000; touch-action: none; cursor: crosshair; object-fit: contain; }
+  #rvhelp { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; }
+  #rvhelp > div { background: #fff; border-radius: 10px; padding: 16px 20px; max-width: 560px; max-height: 85vh; overflow-y: auto; }
+  #rvhelp table { border-collapse: collapse; font-size: 12px; } #rvhelp td { padding: 3px 10px 3px 0; vertical-align: top; }
+  #rvhelp kbd { font: 11px monospace; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: #f7f7f7; }
+  #rvimg { position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; cursor: zoom-out; }
+  #rvimg img { max-width: 95vw; max-height: 95vh; }
+  @media (max-width: 760px) { #rvbar .lb { display: none; } #rvbar button { font-size: 17px; } #hint { display: none; } #rvcard { left: 8px; right: 8px; width: auto; top: auto; bottom: 64px; max-height: 60vh; } #rvbar { top: 6px; } #rvbar button { padding: 6px 8px; } }
+  @media print { #rvbar, #rvcard, #rvlayer { display: none !important; } }
+
+  /* ---- theme: the plugin's report palette (indigo, navy, teal, amber on lavender) */
+  :root { --ink: #1d2233; --muted: #5d6178; --navy: #2b2766; --indigo: #4a45a6; --indigo-d: #3c3891; --teal: #1f8f80; --amber: #e39a26;
+          --lav: #f4f3fb; --lav-2: #ebe9f7; --line: #dcd9ee; --card: #ffffff; --shadow: 0 2px 10px rgba(43,39,102,.10); }
+  html, body { color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Inter, Roboto, Arial, sans-serif; }
+  body { background: #fbfbfe; }
+  #panel { background: var(--lav); border-left: 1px solid var(--line); width: 318px; padding: 0 12px 20px; scrollbar-width: thin; scrollbar-color: #c9c5e6 transparent; }
+  #panel > h1, #panel > .meta:first-of-type { margin-left: -12px; margin-right: -12px; }
+  #panel h1 { background: var(--navy); color: #fff; font-size: 15px; padding: 14px 14px 3px; margin: 0 -12px; }
+  #panel h1 + .meta { background: var(--navy); color: #cfcbef; padding: 0 14px 12px; margin: 0 -12px 8px; border-bottom: 3px solid var(--indigo); }
+  #panel > div:not(.pbody) > .pbody { margin-bottom: 0; }
+  #panel h2 { color: var(--navy); font-size: 11px; letter-spacing: .07em; border: 0; margin: 14px 0 6px; padding: 8px 10px; background: var(--card);
+              border-radius: 8px 8px 0 0; box-shadow: var(--shadow); cursor: pointer; user-select: none; display: flex; align-items: center; }
+  #panel h2::after { content: "▾"; margin-left: auto; color: var(--indigo); font-size: 12px; transition: transform .15s; }
+  #panel h2.folded { border-radius: 8px; }
+  #panel h2.folded::after { transform: rotate(-90deg); }
+  .pbody { background: var(--card); border-radius: 0 0 8px 8px; box-shadow: var(--shadow); padding: 4px 10px 10px; margin-top: -6px; }
+  .meta { color: var(--muted); }
+  button { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 6px; padding: 4px 10px; transition: background .12s, border-color .12s; }
+  button:hover { background: var(--lav-2); border-color: #c9c5e6; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary, #rvbar button.on, #rvsketch .tools button.on { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  button.primary:hover { background: var(--indigo-d); }
+  input:not([type=checkbox]):not([type=range]), select, textarea { border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid rgba(74,69,166,.35); outline-offset: 0; border-color: var(--indigo); }
+  input[type=checkbox], input[type=range] { accent-color: var(--indigo); }
+  #views button { margin: 2px 4px 2px 0; }
+  #rvbar { border-color: var(--line); box-shadow: 0 4px 16px rgba(43,39,102,.16); border-radius: 10px; }
+  #rvbar button { color: var(--navy); border-radius: 7px; }
+  #rvbar button:hover { background: var(--lav-2); }
+  #rvcard { border-color: var(--line); box-shadow: 0 10px 30px rgba(43,39,102,.20); border-top: 4px solid var(--indigo); }
+  #rvcard h3 { color: var(--navy); }
+  #rvcard .where { background: var(--lav); color: var(--muted); }
+  #rvcard .msg .txt { background: var(--lav); }
+  #rvmeasure { border-color: var(--line); border-left: 4px solid var(--teal); box-shadow: var(--shadow); }
+  #rvtoast { background: var(--navy); box-shadow: 0 4px 14px rgba(43,39,102,.3); }
+  #rvlist { border-color: var(--line); border-radius: 8px; }
+  .rvitem:hover { background: var(--lav); } .rvitem.sel { background: var(--lav-2); box-shadow: inset 3px 0 0 var(--indigo); }
+  #hint { background: rgba(255,255,255,.85); color: var(--muted); border-radius: 12px; padding: 3px 10px; }
+  #pick { border-color: var(--line); border-left: 4px solid var(--indigo); border-radius: 8px; box-shadow: var(--shadow); }
+  .lbl { background: rgba(255,255,255,.94); border-color: #c9c5e6; color: var(--navy); border-radius: 5px; }
+  .lbl.small { color: var(--muted); }
+  #compass circle { fill: rgba(255,255,255,.92); stroke: var(--navy); }
+  #menu { border-radius: 20px; color: var(--navy); }
   #printsheet { display: none; }
   @media print {
     @page { size: A3 landscape; margin: 0; }
@@ -75,17 +177,66 @@
   <svg id="compass" viewBox="-40 -40 80 80"><circle r="30" fill="rgba(255,255,255,.85)" stroke="#555" stroke-width="1.5"/>
     <g id="needle"><path d="M0,-26 L7,0 L0,-4 L-7,0Z" fill="#222"/><path d="M0,26 L7,0 L0,4 L-7,0Z" fill="#fff" stroke="#222" stroke-width="1"/>
     <text y="-31" text-anchor="middle" font-size="11" font-weight="700" fill="#222">N</text></g></svg>
-  <div id="hint">Drag to rotate · right-drag or Shift-drag to pan · wheel to zoom · click a surface to read it</div>
+  <div id="hint">Drag to rotate · right-drag to pan · Ctrl-drag up/down · wheel zooms to the cursor · double-click to orbit there · ? for keys</div>
   <div id="pick"></div>
+  <div id="rvlayer"><svg id="rvsvg"></svg></div>
+  <div id="rvbar">
+    <button id="rvcomment" title="Pin a comment on the model (C)">💬<span class="lb"> Comment</span></button>
+    <button id="rvrange" title="Comment on a stretch of road: click its start, then its end (R)">↔<span class="lb"> Stretch</span></button>
+    <button id="rvmeasurebtn" title="Measure between two points: distance, height, grade (M)">📏<span class="lb"> Measure</span></button>
+    <button id="rvcut" title="Cut the model across the road at a station (X)">✂<span class="lb"> Section</span></button>
+    <span class="sep"></span>
+    <button id="rvpinsbtn" class="on" title="Show the comment pins">📍<span class="lb"> Pins</span></button>
+    <button id="rvhelpbtn" title="Keys and how the review works (?)">?</button>
+  </div>
+  <div id="rvmeasure"></div>
+  <div id="rvcard"></div>
+  <div id="rvtoast"></div>
   <button id="menu" title="Layers, views and tools">☰ Layers and tools</button>
   <div id="notice"></div>
   <div id="error"></div>
 </div>
+<div id="rvsketch"><div class="tools">
+  <strong style="margin-right:8px">Sketch on the view</strong>
+  <button data-tool="pen" class="on">✏ Pen</button><button data-tool="arrow">➚ Arrow</button><button data-tool="box">▭ Box</button><button data-tool="text">T Text</button>
+  <span style="margin-left:8px">Colour</span>
+  <button data-colour="#e53935" style="background:#e53935;color:#fff">●</button><button data-colour="#fdd835" style="background:#fdd835">●</button>
+  <button data-colour="#1e88e5" style="background:#1e88e5;color:#fff">●</button><button data-colour="#111111" style="background:#111;color:#fff">●</button>
+  <button id="rvskundo">Undo</button><button id="rvskclear">Clear</button>
+  <span style="flex:1"></span><button id="rvskcancel">Cancel</button><button id="rvskdone" class="primary">Done</button>
+</div><canvas></canvas></div>
+<div id="rvhelp"><div></div></div>
+<div id="rvimg"><img alt=""></div>
 <div id="printsheet"></div>
 <div id="panel">
   <button id="closesheet" style="float:right" title="Close">✕</button>
   <h1 id="title"></h1>
   <div class="meta" id="meta"></div>
+  <div id="rvpanel"><h2>Review</h2>
+    <div class="row"><span style="flex:none">Reviewer</span><input id="rvauthor" placeholder="Your name" style="flex:1;font:inherit;padding:2px 4px"></div>
+    <div id="rvcounts"></div>
+    <div class="row"><select id="rvfstatus" style="flex:1;min-width:0"><option value="">All statuses</option><option value="unresolved">Open or answered</option></select>
+      <select id="rvfcat" style="flex:1;min-width:0"><option value="">All categories</option></select></div>
+    <div class="row"><input id="rvsearch" placeholder="Search comments" style="flex:1;min-width:0;font:inherit;padding:2px 4px">
+      <select id="rvsort" title="Order" style="width:6.5em"><option value="n">Number</option><option value="station">Station</option><option value="priority">Priority</option><option value="updated">Latest</option></select></div>
+    <div id="rvlist"></div>
+    <div class="rvbtns"><button id="rvsavecopy" class="primary" title="Download this page with the comments in it: send it back to the designer">Save reviewed copy</button>
+      <button id="rvmerge" title="Bring in the comments of other reviewed copies (HTML) or a JSON export">Merge…</button></div>
+    <div class="rvbtns"><button id="rvreport" title="A printable review report with every comment, its sketch and its replies">Report</button>
+      <button id="rvcsv" title="The comment register as CSV (Excel)">CSV</button><button id="rvjson" title="The comments as JSON">JSON</button>
+      <span style="flex:1"></span><button id="rvundo" title="Undo (Ctrl+Z)">↶</button><button id="rvredo" title="Redo (Ctrl+Y)">↷</button></div>
+    <div id="rvsaved"></div>
+    <input type="file" id="rvfile" accept=".html,.htm,.json" multiple style="display:none">
+    <h2>Section cut</h2>
+    <div class="row"><label style="flex:1"><input type="checkbox" id="rvcuton"> Cut at station</label>
+      <input id="rvcutsta" style="width:7em;font:inherit;padding:2px 4px"></div>
+    <div class="row"><button id="rvcutback" title="Back 20 (Shift: 100)">◀</button><button id="rvcutfwd" title="On 20 (Shift: 100)">▶</button>
+      <label><input type="checkbox" id="rvcutflip"> Other side</label><select id="rvcutpath" style="flex:1"></select></div>
+    <div class="meta">The model beyond the cut is hidden, so the section through the ground and the road shows at the cut. Pins beyond it hide too.</div>
+    <h2>Saved views</h2>
+    <div id="rvviews"></div>
+    <div class="row"><button id="rvsaveview">Save this view</button></div>
+  </div>
   <h2>Layers</h2>
   <div id="layers"></div>
   <h2>Display</h2>
@@ -136,8 +287,12 @@
   <div id="legend"></div>
 </div>
 <script id="scene-data" type="application/json">__SCENE__</script>
+<script id="review-data" type="application/json">__REVIEW__</script>
 <script>
 "use strict";
+// The page as it was opened: a reviewed copy is this page with only the review data replaced.
+window.ORIGINAL_HTML = null;
+document.addEventListener("DOMContentLoaded", () => { window.ORIGINAL_HTML = "<!doctype html>\n" + document.documentElement.outerHTML; });
 // Unpack the scene's arrays (gzip in the browser, then the byte and component order undone) and start the viewer.
 function unpackArray(raw, packed) {
   const Type = { f4: Float32Array, u4: Uint32Array, u1: Uint8Array }[packed.t], size = Type.BYTES_PER_ELEMENT;
@@ -171,6 +326,7 @@ async function inflate(text) {
         jobs.push(inflate(value.z).then(raw => { holder[key] = unpackArray(raw, value); }));
       }
   await Promise.all(jobs);
+  if (document.readyState === "loading") await new Promise(r => document.addEventListener("DOMContentLoaded", r));
   window.SCENE = scene;
   const main = document.createElement("script");
   main.textContent = document.getElementById("viewer-main").textContent;
@@ -252,11 +408,12 @@ function program(vs, fs) {
 }
 const meshProgram = program(`#version 300 es
   in vec3 p; in vec3 n; in vec3 c; in vec2 r; uniform mat4 mvp; uniform float ve; uniform float lift;
-  out vec3 vc; out vec3 vn; out vec2 vr; out vec3 vt; out vec2 vw; out float vz;
-  void main() { vc = c; vr = r; vt = normalize(n); vw = p.xy; vz = p.z + lift; vn = normalize(vec3(n.x * ve, n.y * ve, n.z));
+  out vec3 vc; out vec3 vn; out vec2 vr; out vec3 vt; out vec2 vw; out float vz; out vec2 vxy;
+  void main() { vc = c; vr = r; vt = normalize(n); vw = p.xy; vxy = p.xy; vz = p.z + lift; vn = normalize(vec3(n.x * ve, n.y * ve, n.z));
     gl_Position = mvp * vec4(p.x, p.y, (p.z + lift) * ve, 1.0); }`,
   `#version 300 es
-  precision highp float; in vec3 vc; in vec3 vn; in vec2 vr; in vec3 vt; in vec2 vw; in float vz; uniform float alpha;
+  precision highp float; in vec3 vc; in vec3 vn; in vec2 vr; in vec3 vt; in vec2 vw; in float vz; in vec2 vxy; uniform float alpha;
+  uniform int clipOn; uniform vec3 clipPlane;
   uniform int terrain; uniform vec2 zr; uniform float zo; uniform int contours; uniform float cint; uniform float cmaj; uniform vec3 cContour;
   uniform float metresToHorizontal; uniform int road; uniform vec3 roadW; uniform vec3 cAsphalt; uniform vec3 cShoulder; uniform vec3 cVerge; uniform vec3 cBatter; uniform vec3 cLine; uniform int fogOn; uniform float fogNear; uniform float fogFar;
   out vec4 o;
@@ -283,6 +440,7 @@ const meshProgram = program(`#version 300 es
     float f = z / step, d = abs(fract(f - 0.5) - 0.5) / max(fwidth(f), 1e-6);
     return 1.0 - clamp(d - px * 0.5 + 0.5, 0.0, 1.0); }
   void main() {
+    if (clipOn == 1 && dot(clipPlane.xy, vxy) > clipPlane.z) discard;      // the section cut: the model ahead of it is hidden
     vec3 col = vc;
     if (road == 1) {
       // finished road painted from station (vr.x) and offset (vr.y): asphalt, markings, shoulders, verge, batters
@@ -326,7 +484,9 @@ const meshProgram = program(`#version 300 es
     o = vec4(mix(lit, vec3(0.86, 0.9, 0.95), fog), alpha); }`);
 const lineProgram = program(`#version 300 es
   in vec2 corner; in vec3 a; in vec3 b; uniform mat4 mvp; uniform float ve; uniform float lift; uniform float width; uniform vec2 screen;
+  out vec2 vxy;
   void main() {
+    vxy = mix(a.xy, b.xy, corner.x);
     vec4 ca = mvp * vec4(a.x, a.y, (a.z + lift) * ve, 1.0); vec4 cb = mvp * vec4(b.x, b.y, (b.z + lift) * ve, 1.0);
     vec2 sa = ca.xy / ca.w * screen, sb = cb.xy / cb.w * screen;
     vec2 dir = normalize(sb - sa + vec2(1e-6, 0.0)); vec2 nrm = vec2(-dir.y, dir.x);
@@ -335,7 +495,8 @@ const lineProgram = program(`#version 300 es
     cp.z -= 0.0006 * cp.w;
     gl_Position = cp; }`,
   `#version 300 es
-  precision highp float; uniform vec3 color; uniform float alpha; out vec4 o; void main() { o = vec4(color, alpha); }`);
+  precision highp float; uniform vec3 color; uniform float alpha; uniform int clipOn; uniform vec3 clipPlane; in vec2 vxy; out vec4 o;
+  void main() { if (clipOn == 1 && dot(clipPlane.xy, vxy) > clipPlane.z) discard; o = vec4(color, alpha); }`);
 
 // ---------------------------------------------------------------- scene objects
 const surfaces = [];
@@ -471,6 +632,10 @@ function niceStep(range, bands) {
 }
 const ground = { mode: S.ground_mode || "terrain", contours: S.contours !== false, interval: groundZ ? niceStep(groundZ[1] - groundZ[0], 25) : 1, onDesign: false };
 const cam = { target: [0, 0, 0], azimuth: 0, elevation: 0.6, distance: 300, fov: 30 };
+// the section cut: a vertical plane across the road at a station; the model ahead of it is not drawn
+const sectionCut = { on: false, point: null, normal: null, flip: false,
+  plane() { if (!this.on || !this.point) return null; const n = this.flip ? [-this.normal[0], -this.normal[1]] : this.normal;
+    return [n[0], n[1], n[0] * this.point[0] + n[1] * this.point[1]]; } };
 let treesVisible = true;
 let vehicle = null;       // { p, dir, type } while a chase, aerial or flythrough camera follows a vehicle
 function setView(v) {
@@ -509,6 +674,9 @@ function render(width, height) {
   gl.uniform1i(gl.getUniformLocation(meshProgram, "fogOn"), cam.free ? 1 : 0);
   gl.uniform1f(gl.getUniformLocation(meshProgram, "fogNear"), 60.0);
   gl.uniform1f(gl.getUniformLocation(meshProgram, "fogFar"), 900.0);
+  const clip = sectionCut.plane();
+  gl.uniform1i(gl.getUniformLocation(meshProgram, "clipOn"), clip ? 1 : 0);
+  gl.uniform3fv(gl.getUniformLocation(meshProgram, "clipPlane"), clip || [0, 0, 0]);
   const ordered = surfaces.filter(s => s.visible).sort((a, b) => (b.opacity >= 1) - (a.opacity >= 1));
   for (const s of ordered) {
     const translucent = s.opacity < 1;
@@ -544,6 +712,8 @@ function render(width, height) {
   gl.uniformMatrix4fv(gl.getUniformLocation(lineProgram, "mvp"), false, mvp);
   gl.uniform1f(gl.getUniformLocation(lineProgram, "ve"), ve);
   gl.uniform2f(gl.getUniformLocation(lineProgram, "screen"), width / 2, height / 2);
+  gl.uniform1i(gl.getUniformLocation(lineProgram, "clipOn"), clip ? 1 : 0);
+  gl.uniform3fv(gl.getUniformLocation(lineProgram, "clipPlane"), clip || [0, 0, 0]);
   const px = width / canvas.clientWidth;
   gl.uniform1f(gl.getUniformLocation(lineProgram, "alpha"), 1.0);
   // Lines that share an edge (daylight line, platform outline, retained edge) would z-fight into a
@@ -570,6 +740,7 @@ function render(width, height) {
   gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.BLEND);
   gl.bindVertexArray(null);
   placeLabels(mvp, width, height);
+  if (window.reviewOverlay) window.reviewOverlay(mvp, width, height);
   const az = (cam.free ? Math.atan2(cam.free.eye[0] - cam.free.target[0], cam.free.eye[1] - cam.free.target[1]) : cam.azimuth) * 180 / Math.PI;   // camera bearing from the target; the view looks the opposite way
   document.getElementById("needle").setAttribute("transform", `rotate(${-(az + 180)})`);
   const d = [Math.cos(cam.elevation) * Math.sin(cam.azimuth), Math.cos(cam.elevation) * Math.cos(cam.azimuth), Math.sin(cam.elevation)];
@@ -673,7 +844,7 @@ canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (touches.size === 2) { pinch = pinchState(); if (drag) drag.moved = true; return; }    // second finger: pinch and pan
-  drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, moved: false };
+  drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, lift: e.button === 1 || e.ctrlKey || e.metaKey, moved: false };
   canvas.classList.add("dragging");
   document.body.classList.remove("sheet");
 });
@@ -689,8 +860,11 @@ canvas.addEventListener("pointermove", e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
   drag.x = e.clientX; drag.y = e.clientY;
-  if (drag.pan) panBy(dx, dy);
-  else { cam.azimuth -= dx * 0.008; cam.elevation = Math.max(0.03, Math.min(1.55, cam.elevation + dy * 0.006)); }
+  if (drag.lift) {                               // Ctrl-drag or middle-drag: the target up and down (under bridges, into cuts)
+    const k = cam.distance * Math.tan(cam.fov * Math.PI / 360) * 2 / canvas.clientHeight;
+    cam.target[2] += dy * k / Math.max(ve, 1e-6); if (dx) panBy(dx, 0);
+  } else if (drag.pan) panBy(dx, dy);
+  else { cam.azimuth -= dx * 0.008; cam.elevation = Math.max(-1.45, Math.min(1.55, cam.elevation + dy * 0.006)); }   // below the horizon too
   draw();
 });
 function pointerEnd(e) {
@@ -699,15 +873,90 @@ function pointerEnd(e) {
   if (touches.size === 1 && drag) { const [t] = touches.values(); drag.x = t.x; drag.y = t.y; return; }   // keep rotating with the finger left
   if (touches.size) return;
   canvas.classList.remove("dragging");
-  if (drag && !drag.moved && e.type === "pointerup") pick(e);
+  if (drag && !drag.moved && e.type === "pointerup" && !(window.reviewClick && window.reviewClick(e))) pick(e);
   drag = null;
 }
 canvas.addEventListener("pointerup", pointerEnd);
 canvas.addEventListener("pointercancel", pointerEnd);
 document.getElementById("menu").addEventListener("click", () => document.body.classList.add("sheet"));
 document.getElementById("closesheet").addEventListener("click", () => document.body.classList.remove("sheet"));
-canvas.addEventListener("wheel", e => { e.preventDefault(); cam.distance *= Math.exp(e.deltaY * 0.0012); draw(); }, { passive: false });
+canvas.addEventListener("wheel", e => {         // zoom towards the point under the cursor
+  e.preventDefault();
+  if (cam.free) return;
+  const factor = Math.exp(e.deltaY * 0.0012), hit = cursorPoint(e.clientX, e.clientY);
+  if (hit) for (let k = 0; k < 3; k++) cam.target[k] = hit[k] + (cam.target[k] - hit[k]) * factor;
+  cam.distance = Math.max(cam.distance * factor, 0.5); draw();
+}, { passive: false });
+canvas.addEventListener("dblclick", e => {      // double-click: orbit around that point from now on
+  const hit = rayHit(e.clientX, e.clientY); if (!hit || cam.free) return;
+  flyTo({ target: hit.local, distance: Math.min(cam.distance, Math.max(cam.distance * 0.6, 20)) });
+});
 
+function viewRay(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const nx = (clientX - rect.left) / rect.width * 2 - 1, ny = 1 - (clientY - rect.top) / rect.height * 2;
+  const origin = eye(), t = cam.free ? cam.free.target : [cam.target[0], cam.target[1], cam.target[2] * ve];
+  const f = norm(sub(t, origin)), r = norm(cross(f, [0, 0, 1])), up = cross(r, f);
+  const h = Math.tan((cam.free ? 55 : cam.fov) * Math.PI / 360), w = h * rect.width / rect.height;
+  return { origin, dir: norm([f[0] + r[0] * nx * w + up[0] * ny * h, f[1] + r[1] * nx * w + up[1] * ny * h, f[2] + r[2] * nx * w + up[2] * ny * h]) };
+}
+// the point (target coordinates: z unexaggerated) where the ray meets the horizontal plane through the target
+function cursorPoint(clientX, clientY) {
+  const { origin, dir } = viewRay(clientX, clientY), z = cam.target[2] * ve;
+  if (Math.abs(dir[2]) < 1e-6) return null;
+  const t = (z - origin[2]) / dir[2]; if (t <= 0) return null;
+  return [origin[0] + dir[0] * t, origin[1] + dir[1] * t, cam.target[2]];
+}
+// the nearest visible surface under the cursor: { s, a, b, c, u, v, local: [x, y, z (unexaggerated render units)], world: [X, Y, Z] }
+function rayHit(clientX, clientY) {
+  const { origin, dir } = viewRay(clientX, clientY);
+  const clip = sectionCut.plane();
+  let best = null;
+  for (const s of surfaces) {
+    if (!s.visible) continue;
+    const P = s.pos, I = s.idx, lift = s.info.lift || 0;
+    for (let k = 0; k < I.length; k += 3) {
+      const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3;
+      const ax = P[a], ay = P[a + 1], az = (P[a + 2] + lift) * ve;
+      const e1x = P[b] - ax, e1y = P[b + 1] - ay, e1z = (P[b + 2] + lift) * ve - az;
+      const e2x = P[c] - ax, e2y = P[c + 1] - ay, e2z = (P[c + 2] + lift) * ve - az;
+      const px = dir[1] * e2z - dir[2] * e2y, py = dir[2] * e2x - dir[0] * e2z, pz = dir[0] * e2y - dir[1] * e2x;
+      const det = e1x * px + e1y * py + e1z * pz; if (Math.abs(det) < 1e-12) continue;
+      const tx = origin[0] - ax, ty = origin[1] - ay, tz = origin[2] - az;
+      const uu = (tx * px + ty * py + tz * pz) / det; if (uu < 0 || uu > 1) continue;
+      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+      const vv = (dir[0] * qx + dir[1] * qy + dir[2] * qz) / det; if (vv < 0 || uu + vv > 1) continue;
+      const dist = (e2x * qx + e2y * qy + e2z * qz) / det;
+      if (dist > 0 && (!best || dist < best.dist)) {
+        if (clip) { const hx = origin[0] + dir[0] * dist, hy = origin[1] + dir[1] * dist; if (clip[0] * hx + clip[1] * hy > clip[2]) continue; }
+        best = { dist, s, a: I[k], b: I[k + 1], c: I[k + 2], u: uu, v: vv };
+      }
+    }
+  }
+  if (!best) return null;
+  const { s, a, b, c, u, v } = best, P = s.pos, o = S.origin, wa = 1 - u - v;
+  const x = wa * P[a * 3] + u * P[b * 3] + v * P[c * 3], y = wa * P[a * 3 + 1] + u * P[b * 3 + 1] + v * P[c * 3 + 1];
+  const z = wa * P[a * 3 + 2] + u * P[b * 3 + 2] + v * P[c * 3 + 2] + (s.info.lift || 0);
+  best.local = [x, y, z];
+  best.world = [x + o[0], y + o[1], z / zFactor + o[2]];
+  return best;
+}
+function flyTo(goal, ms = 450) {               // eased camera move (target, distance, azimuth, elevation)
+  if (cam.free) stopDrive(true);
+  const from = { target: cam.target.slice(), distance: cam.distance, azimuth: cam.azimuth, elevation: cam.elevation };
+  let dAz = (goal.azimuth ?? from.azimuth) - from.azimuth; dAz = Math.atan2(Math.sin(dAz), Math.cos(dAz));
+  const t0 = performance.now();
+  const step = now => {
+    const q = Math.min((now - t0) / ms, 1), e = q < 0.5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2;
+    if (goal.target) cam.target = from.target.map((v, k) => v + (goal.target[k] - v) * e);
+    if (goal.distance) cam.distance = from.distance + (goal.distance - from.distance) * e;
+    cam.azimuth = from.azimuth + dAz * e;
+    if (goal.elevation !== undefined) cam.elevation = from.elevation + (goal.elevation - from.elevation) * e;
+    render(canvas.width, canvas.height);
+    if (q < 1) requestAnimationFrame(step); else draw();
+  };
+  requestAnimationFrame(step);
+}
 function pick(e) {
   const rect = canvas.getBoundingClientRect();
   const nx = (e.clientX - rect.left) / rect.width * 2 - 1, ny = 1 - (e.clientY - rect.top) / rect.height * 2;
@@ -1421,6 +1670,579 @@ if (paths.length) {
   document.getElementById("gotosta").onkeydown = e => { if (e.key === "Enter") document.getElementById("gotobtn").click(); };
 }
 
+// ================================================================ review: comments, stretches, sketches, measure, section cut
+// Everything a reviewer adds lives in `review` (version 1). It is kept in this browser as it changes, and written into a
+// copy of this page by "Save reviewed copy": the copy is what goes back to the designer, who merges copies and loads
+// them into QGIS (6. Design review → Load Review Comments). Positions are stored in the scene's own coordinates.
+(() => {
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+const stamp = () => new Date().toISOString();
+const shortDate = iso => { if (!iso) return ""; const d = new Date(iso); return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); };
+const CATEGORIES = ["Geometry", "Drainage", "Safety", "Structures", "Earthworks", "Pavement", "Signs and markings", "Utilities", "Environment", "Other"];
+const PRIORITIES = ["High", "Medium", "Low"];
+const STATUSES = ["Open", "Answered", "Resolved", "Closed"];
+const COLOUR = { Open: "#d64545", Answered: "#e39a26", Resolved: "#1f8f80", Closed: "#8a8fa3" };
+const RANK = { High: 0, Medium: 1, Low: 2 };
+const hUnit = (unitInfo[(S.units.horizontal || "").toLowerCase()] || [1, ""])[1];
+const store = {
+  get(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } },
+  set(key, value) { try { window.localStorage.setItem(key, value); return true; } catch (e) { return false; } },
+};
+const KEY = (() => {          // one review per model: the title, creation time and extent identify it
+  const text = [S.title, S.created, ...(S.extent.min || []), ...(S.extent.max || [])].join("|");
+  let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return "lxreview:" + (h >>> 0).toString(36);
+})();
+
+// ---------------------------------------------------------------- the data
+function normalise(r) {
+  r = r && typeof r === "object" ? r : {};
+  r.version = 1; r.comments = Array.isArray(r.comments) ? r.comments : []; r.views = Array.isArray(r.views) ? r.views : [];
+  for (const c of r.comments) { c.thread = Array.isArray(c.thread) ? c.thread : []; c.status = c.status || "Open"; }
+  return r;
+}
+function merge(a, b) {               // by id: newer fields win, replies are united, nothing is lost
+  const out = normalise(JSON.parse(JSON.stringify(a || {})));
+  const byId = new Map(out.comments.map(c => [c.id, c]));
+  let added = 0;
+  for (const c of normalise(b).comments) {
+    const mine = byId.get(c.id);
+    if (!mine) { const copy = JSON.parse(JSON.stringify(c)); out.comments.push(copy); byId.set(c.id, copy); added++; continue; }
+    const thread = new Map(mine.thread.map(t => [t.id, t]));
+    for (const t of c.thread) if (!thread.has(t.id)) thread.set(t.id, t);
+    if ((c.updated || "") > (mine.updated || "")) for (const k of Object.keys(c)) if (k !== "thread") mine[k] = JSON.parse(JSON.stringify(c[k]));
+    mine.thread = [...thread.values()].sort((x, y) => (x.date || "").localeCompare(y.date || ""));
+  }
+  const views = new Map(out.views.map(v => [v.id, v]));
+  for (const v of normalise(b).views) if (!views.has(v.id)) views.set(v.id, v);
+  out.views = [...views.values()];
+  out.comments.sort((x, y) => (x.created || "").localeCompare(y.created || ""));
+  out.merged = added;
+  return out;
+}
+function embedded() {
+  try { const t = $("review-data").textContent.trim(); return t && t !== "__REVIEW__" ? JSON.parse(t) : null; } catch (e) { return null; }
+}
+let review = normalise(embedded() || {});
+const fromFile = JSON.stringify(review);
+{ const kept = store.get(KEY); if (kept) { try { review = merge(review, JSON.parse(kept)); } catch (e) { /* a damaged copy is ignored */ } } }
+delete review.merged;
+let selected = null, mode = null, first = null, pinsOn = true, undoStack = [], redoStack = [], lastKept = null;
+const live = () => review.comments.filter(c => !c.deleted);
+const number = c => live().indexOf(c) + 1;
+const author = () => ($("rvauthor").value || "").trim() || store.get("lxreview:author") || "Reviewer";
+
+function keep() {                    // in this browser, at once
+  lastKept = new Date();
+  const ok = store.set(KEY, JSON.stringify(review));
+  showSaved(ok);
+}
+function showSaved(ok = true) {
+  const filed = review.saved ? ` · last saved to a file ${shortDate(review.saved)}` : " · not yet in a file: Save reviewed copy";
+  $("rvsaved").textContent = (ok ? `Kept in this browser ${lastKept ? lastKept.toLocaleTimeString() : ""}` : "This browser does not keep data for this page: save a reviewed copy") + filed;
+}
+function change(fn) {                // one undo step, kept, redrawn
+  undoStack.push(JSON.stringify(review)); if (undoStack.length > 150) undoStack.shift(); redoStack = [];
+  fn(); keep(); refresh();
+}
+function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(review)); review = normalise(JSON.parse(undoStack.pop())); keep(); refresh(); }
+function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(review)); review = normalise(JSON.parse(redoStack.pop())); keep(); refresh(); }
+function toast(text, ms = 2600) { const t = $("rvtoast"); t.textContent = text; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", ms); }
+
+// ---------------------------------------------------------------- where on the road
+function along(local) {              // nearest path: { path, station, offset (+ right of the direction of stationing) }
+  let best = null;
+  for (const p of paths) {
+    const P = p.points, st = p.stations;
+    for (let i = 1; i < P.length; i++) {
+      const ax = P[i - 1][0], ay = P[i - 1][1], dx = P[i][0] - ax, dy = P[i][1] - ay, L = dx * dx + dy * dy || 1e-12;
+      const t = Math.max(0, Math.min(1, ((local[0] - ax) * dx + (local[1] - ay) * dy) / L));
+      const qx = ax + t * dx, qy = ay + t * dy, d = Math.hypot(local[0] - qx, local[1] - qy);
+      if (!best || d < best.d) {
+        const left = dx * (local[1] - ay) - dy * (local[0] - ax) > 0;
+        best = { d, path: p.name, station: st[i - 1] + t * (st[i] - st[i - 1]), offset: left ? -d : d, unit: p.station_unit };
+      }
+    }
+  }
+  return best;
+}
+const pathNamed = name => paths.find(p => p.name === name) || paths[0];
+function whereText(c) {
+  const a = c.anchor || {}, bits = [];
+  if (c.range) bits.push(`${stationText(c.range.from)} to ${stationText(c.range.to)} (${Math.abs(c.range.to - c.range.from).toFixed(0)} ${hUnit})`);
+  else if (a.station != null) bits.push(`Station ${stationText(a.station)}, ${Math.abs(a.offset).toFixed(1)} ${hUnit} ${a.offset < 0 ? "left" : "right"}`);
+  if (a.path && paths.length > 1) bits.push(a.path);
+  if (a.world) bits.push(`E ${a.world[0].toFixed(2)} N ${a.world[1].toFixed(2)} level ${a.world[2].toFixed(2)} ${verticalLabel}`);
+  if (a.surface) bits.push(`on ${a.surface}`);
+  return bits.join(" · ");
+}
+function camState() { return { target: cam.target.slice(), azimuth: cam.azimuth, elevation: cam.elevation, distance: cam.distance, ve,
+  cut: sectionCut.on ? { station: cutStation, flip: sectionCut.flip, path: cutPath() && cutPath().name } : null }; }
+function goTo(c) {
+  const v = c.view;
+  if (v) {
+    if (v.cut && paths.length) { $("rvcutpath").value = paths.indexOf(pathNamed(v.cut.path)); setCut(v.cut.station, true, v.cut.flip); }
+    else if (sectionCut.on) setCut(cutStation, false);
+    flyTo({ target: v.target, azimuth: v.azimuth, elevation: v.elevation, distance: v.distance });
+  } else if (c.anchor && c.anchor.local) flyTo({ target: c.anchor.local, distance: Math.min(cam.distance, 150) });
+}
+
+// ---------------------------------------------------------------- pins, stretches and the measure line on the model
+const layer = $("rvlayer"), svg = $("rvsvg");
+let pinEls = new Map();
+function pinSvg(colour) {
+  return `<svg width="26" height="34" viewBox="0 0 26 34"><path d="M13 33 C13 33 2 20 2 12 A11 11 0 0 1 24 12 C24 20 13 33 13 33Z" fill="${colour}" stroke="#fff" stroke-width="2"/></svg>`;
+}
+function buildPins() {
+  for (const el of pinEls.values()) el.remove();
+  pinEls = new Map();
+  for (const c of visibleComments()) {
+    const el = document.createElement("div");
+    el.className = "rvpin" + (c.id === selected ? " sel" : "");
+    el.innerHTML = pinSvg(COLOUR[c.status] || "#555") + `<span>${number(c)}</span>`;
+    el.title = `${number(c)}. ${c.title || "(no title)"} · ${c.status}`;
+    el.onclick = ev => { ev.stopPropagation(); open(c.id); };
+    layer.appendChild(el); pinEls.set(c.id, el);
+  }
+}
+window.reviewOverlay = (mvp, width, height) => {
+  const k = canvas.clientWidth / width, clip = sectionCut.plane();
+  const beyond = p => clip && clip[0] * p[0] + clip[1] * p[1] > clip[2];
+  let html = "";
+  for (const c of visibleComments()) {
+    const el = pinEls.get(c.id); if (!el) continue;
+    const p = c.anchor && c.anchor.local; const q = p && !beyond(p) && pinsOn && !cam.free ? project(mvp, p, width, height) : null;
+    if (!q || q[0] < -20 || q[1] < -40 || q[0] > width + 20 || q[1] > height + 40) { el.style.display = "none"; continue; }
+    el.style.display = "block"; el.style.left = q[0] * k + "px"; el.style.top = q[1] * k + "px";
+    if (c.range && pinsOn && !cam.free) {
+      const path = pathNamed(c.range.path); if (!path) continue;
+      const lo = Math.min(c.range.from, c.range.to), hi = Math.max(c.range.from, c.range.to), pts = [];
+      for (let i = 0; i < path.points.length; i++) if (path.stations[i] >= lo && path.stations[i] <= hi) pts.push(path.points[i]);
+      pts.unshift(pathAt(path, lo)); pts.push(pathAt(path, hi));
+      const xy = pts.filter(p2 => !beyond(p2)).map(p2 => project(mvp, p2, width, height)).filter(Boolean).map(q2 => `${(q2[0] * k).toFixed(1)},${(q2[1] * k).toFixed(1)}`);
+      if (xy.length > 1) html += `<polyline points="${xy.join(" ")}" fill="none" stroke="${COLOUR[c.status]}" stroke-opacity="${c.id === selected ? 0.75 : 0.45}" stroke-width="${c.id === selected ? 12 : 8}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+  }
+  if (measure.a) {
+    const a = project(mvp, measure.a.local, width, height), b = measure.b && project(mvp, measure.b.local, width, height);
+    if (a) html += `<circle cx="${a[0] * k}" cy="${a[1] * k}" r="5" fill="#1f6feb" stroke="#fff" stroke-width="2"/>`;
+    if (a && b) html += `<line x1="${a[0] * k}" y1="${a[1] * k}" x2="${b[0] * k}" y2="${b[1] * k}" stroke="#fff" stroke-width="5"/><line x1="${a[0] * k}" y1="${a[1] * k}" x2="${b[0] * k}" y2="${b[1] * k}" stroke="#1f6feb" stroke-width="2.5"/><circle cx="${b[0] * k}" cy="${b[1] * k}" r="5" fill="#1f6feb" stroke="#fff" stroke-width="2"/>`;
+  }
+  if (first && first.local) { const a = project(mvp, first.local, width, height); if (a) html += `<circle cx="${a[0] * k}" cy="${a[1] * k}" r="7" fill="none" stroke="#ef8f00" stroke-width="3"/>`; }
+  svg.innerHTML = html;
+};
+
+// ---------------------------------------------------------------- modes: comment, stretch, measure
+const measure = { a: null, b: null };
+function setMode(m) {
+  mode = mode === m ? null : m; first = null;
+  for (const [id, name] of [["rvcomment", "comment"], ["rvrange", "range"], ["rvmeasurebtn", "measure"]]) $(id).classList.toggle("on", mode === name);
+  canvas.style.cursor = mode ? "crosshair" : "";
+  if (mode === "comment") toast("Click the model where the comment belongs (Esc to stop)");
+  if (mode === "range") toast(paths.length ? "Click the start of the stretch, then its end" : "This scene has no alignment: the stretch needs one");
+  if (mode === "measure") { measure.a = measure.b = null; $("rvmeasure").style.display = "none"; toast("Click two points to measure between them"); }
+  if (mode !== "measure" && !measure.b) { measure.a = null; }
+  draw();
+}
+window.reviewClick = e => {
+  if (!mode) return false;
+  const hit = rayHit(e.clientX, e.clientY);
+  if (!hit) { toast("Nothing there: click on a surface"); return true; }
+  const point = { local: hit.local, world: hit.world, surface: hit.s.info.name, ...(along(hit.local) || {}) };
+  delete point.d;
+  if (mode === "comment") { newComment(point, null); setMode(null); }
+  else if (mode === "range") {
+    if (!paths.length) { setMode(null); return true; }
+    if (!first) { first = point; draw(); toast("Now click the end of the stretch"); return true; }
+    const a = first, b = point, from = Math.min(a.station, b.station), to = Math.max(a.station, b.station);
+    newComment(a, { path: a.path, from, to, points: stretchPoints(pathNamed(a.path), from, to) }); setMode(null);
+  } else if (mode === "measure") {
+    if (!measure.a || measure.b) { measure.a = point; measure.b = null; $("rvmeasure").style.display = "none"; }
+    else { measure.b = point; showMeasure(); }
+    draw();
+  }
+  return true;
+};
+function stretchPoints(path, from, to) {     // the stretch along the road in the scene's own coordinates (for GIS)
+  const o = S.origin, n = Math.min(60, Math.max(2, Math.round((to - from) / 10))), out = [];
+  for (let i = 0; i <= n; i++) { const p = pathAt(path, from + (to - from) * i / n); out.push([+(p[0] + o[0]).toFixed(3), +(p[1] + o[1]).toFixed(3), +(p[2] / zFactor + o[2]).toFixed(3)]); }
+  return out;
+}
+function showMeasure() {
+  const a = measure.a.world, b = measure.b.world;
+  const hd = Math.hypot(b[0] - a[0], b[1] - a[1]), dz = b[2] - a[2];
+  const sd = Math.hypot(hd * horizontalMetres, dz * verticalMetres) / horizontalMetres;
+  const grade = hd > 0 ? dz * verticalMetres / (hd * horizontalMetres) * 100 : 0;
+  const box = $("rvmeasure");
+  box.innerHTML = `<b>Measured</b><br>Plan distance ${hd.toFixed(2)} ${hUnit}<br>Slope distance ${sd.toFixed(2)} ${hUnit}<br>` +
+    `Height difference ${dz >= 0 ? "+" : ""}${dz.toFixed(3)} ${verticalLabel}<br>Grade ${grade.toFixed(2)} % (1 in ${grade ? Math.abs(100 / grade).toFixed(1) : "∞"})` +
+    (measure.a.station != null && measure.b.station != null ? `<br>Stations ${stationText(measure.a.station)} – ${stationText(measure.b.station)}` : "") +
+    `<div class="rvbtns"><button id="rvmcomment">Comment on it</button><button id="rvmclose">Close</button></div>`;
+  box.style.display = "block";
+  $("rvmclose").onclick = () => { box.style.display = "none"; measure.a = measure.b = null; draw(); };
+  $("rvmcomment").onclick = () => {
+    const text = box.innerText.replace(/Comment on it\s*Close\s*$/, "").replace(/^Measured\s*/, "").trim();
+    newComment(measure.a, null, `Measured: ${text.replace(/\n/g, "; ")}`); box.style.display = "none"; measure.a = measure.b = null; setMode(null);
+  };
+}
+function newComment(point, range, text = "") {
+  const who = author();
+  if (!($("rvauthor").value || "").trim()) { $("rvauthor").value = who; }
+  const c = { id: uid(), created: stamp(), updated: stamp(), author: who, title: "", text, category: store.get("lxreview:category") || "Geometry",
+              priority: "Medium", status: "Open", anchor: point, range, view: camState(), thread: [], markup: null };
+  change(() => review.comments.push(c));
+  open(c.id, true);
+}
+
+// ---------------------------------------------------------------- the comment card
+function open(id, fresh = false) {
+  selected = id; refresh();
+  const c = review.comments.find(x => x.id === id); const card = $("rvcard");
+  if (!c) { card.style.display = "none"; return; }
+  const opts = (list, value) => list.map(v => `<option${v === value ? " selected" : ""}>${esc(v)}</option>`).join("");
+  card.innerHTML = `
+    <h3><span class="rvpill" style="background:${COLOUR[c.status]}">${number(c)}</span><span style="flex:1">${esc(c.title) || "New comment"}</span>
+      <button id="rvcclose" title="Close (Esc)" style="margin:0">✕</button></h3>
+    <div class="meta">${esc(c.author)} · ${shortDate(c.created)}${c.updated && c.updated !== c.created ? " · changed " + shortDate(c.updated) : ""}</div>
+    <label class="f">Title</label><input type="text" id="rvctitle" value="${esc(c.title)}" placeholder="In a few words">
+    <label class="f">Comment</label><textarea id="rvctext" rows="4" placeholder="What should change, and why">${esc(c.text)}</textarea>
+    <div class="grid"><div><label class="f">Category</label><select id="rvccat">${opts(CATEGORIES, c.category)}</select></div>
+      <div><label class="f">Priority</label><select id="rvcpri">${opts(PRIORITIES, c.priority)}</select></div>
+      <div><label class="f">Status</label><select id="rvcstat">${opts(STATUSES, c.status)}</select></div></div>
+    <div class="where">${esc(whereText(c))}</div>
+    <div class="rvbtns"><button id="rvcgo">View</button><button id="rvcview" title="Keep the current view with the comment">Use this view</button>
+      <button id="rvcsketch">${c.markup ? "Sketch again" : "Sketch on the view"}</button>
+      <button id="rvcdel" class="danger">Delete</button></div>
+    ${c.markup ? `<img class="markup" id="rvcimg" src="${c.markup.image}" alt="Sketch">` : ""}
+    <div class="thread"><b>Replies</b>${c.thread.length ? "" : `<div class="meta">None yet.</div>`}
+      ${c.thread.map(t => `<div class="msg"><div class="who"><b>${esc(t.author)}</b> · ${shortDate(t.date)}${t.status ? ` · <span class="rvpill" style="background:${COLOUR[t.status]}">${esc(t.status)}</span>` : ""}</div>${t.text ? `<div class="txt">${esc(t.text)}</div>` : ""}</div>`).join("")}
+      <textarea id="rvcreply" rows="2" placeholder="Reply (designer's answer, reviewer's follow-up)"></textarea>
+      <div class="rvbtns"><select id="rvcrstat" title="Change the status with the reply"><option value="">Status unchanged</option>${opts(STATUSES, "")}</select>
+        <button id="rvcsend" class="primary">Reply</button></div></div>`;
+  card.style.display = "block";
+  const set = (key, value) => { if (c[key] === value) return; change(() => { c[key] = value; c.updated = stamp(); }); if (key === "category") store.set("lxreview:category", value); };
+  $("rvctitle").onchange = e => { set("title", e.target.value.trim()); card.querySelector("h3 span[style*='flex']").textContent = c.title || "New comment"; };
+  $("rvctext").onchange = e => set("text", e.target.value);
+  $("rvccat").onchange = e => set("category", e.target.value);
+  $("rvcpri").onchange = e => set("priority", e.target.value);
+  $("rvcstat").onchange = e => { set("status", e.target.value); open(c.id); };
+  $("rvcclose").onclick = () => close();
+  $("rvcgo").onclick = () => goTo(c);
+  $("rvcview").onclick = () => { change(() => { c.view = camState(); c.updated = stamp(); }); toast("The comment keeps this view"); };
+  $("rvcsketch").onclick = () => sketch(c);
+  $("rvcdel").onclick = () => { if (confirm(`Delete comment ${number(c)}? (Undo brings it back)`)) { change(() => { c.deleted = true; c.updated = stamp(); }); close(); } };
+  if ($("rvcimg")) $("rvcimg").onclick = () => { $("rvimg").querySelector("img").src = c.markup.image; $("rvimg").style.display = "flex"; };
+  $("rvcsend").onclick = () => {
+    const text = $("rvcreply").value.trim(), status = $("rvcrstat").value;
+    if (!text && !status) return;
+    change(() => { c.thread.push({ id: uid(), author: author(), date: stamp(), text, status: status || undefined }); if (status) c.status = status; c.updated = stamp(); });
+    open(c.id);
+  };
+  if (fresh) $("rvctitle").focus();
+}
+function close() {
+  const c = review.comments.find(x => x.id === selected);
+  if (c && !c.title && !c.text && !c.markup && !c.thread.length) change(() => { review.comments = review.comments.filter(x => x !== c); });   // an empty new comment goes
+  selected = null; $("rvcard").style.display = "none"; refresh();
+}
+$("rvimg").onclick = () => $("rvimg").style.display = "none";
+
+// ---------------------------------------------------------------- sketching on a snapshot of the view
+function sketch(c) {
+  goTo(c);
+  setTimeout(() => {
+    render(canvas.width, canvas.height);
+    const shot = new Image(); shot.src = canvas.toDataURL("image/jpeg", 0.9);
+    shot.onload = () => {
+      const box = $("rvsketch"), cv = box.querySelector("canvas"), g = cv.getContext("2d");
+      box.style.display = "flex";
+      const room = { w: box.clientWidth - 16, h: box.clientHeight - box.querySelector(".tools").offsetHeight - 8 };
+      const scale = Math.min(room.w / shot.width, room.h / shot.height, 1);
+      cv.width = Math.round(shot.width * scale * (window.devicePixelRatio || 1)); cv.height = Math.round(shot.height * scale * (window.devicePixelRatio || 1));
+      cv.style.width = Math.round(shot.width * scale) + "px"; cv.style.height = Math.round(shot.height * scale) + "px"; cv.style.flex = "none"; cv.style.alignSelf = "center";
+      const strokes = c.markup && c.markup.strokes ? JSON.parse(JSON.stringify(c.markup.strokes)) : [];
+      let tool = "pen", colour = "#e53935", cur = null;
+      const paint = () => {
+        g.drawImage(shot, 0, 0, cv.width, cv.height);
+        for (const s of strokes.concat(cur ? [cur] : [])) drawStroke(g, s, cv.width, cv.height);
+      };
+      paint();
+      const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+      cv.onpointerdown = e => {
+        cv.setPointerCapture(e.pointerId);
+        if (tool === "text") { const t = prompt("Text"); if (t) { strokes.push({ tool, colour, pts: [at(e)], text: t }); paint(); } return; }
+        cur = { tool, colour, pts: [at(e)] };
+      };
+      cv.onpointermove = e => { if (!cur) return; if (cur.tool === "pen") cur.pts.push(at(e)); else cur.pts[1] = at(e); paint(); };
+      cv.onpointerup = () => { if (cur && cur.pts.length > 1) strokes.push(cur); cur = null; paint(); };
+      box.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { tool = b.dataset.tool; box.querySelectorAll("[data-tool]").forEach(x => x.classList.toggle("on", x === b)); });
+      box.querySelectorAll("[data-colour]").forEach(b => b.onclick = () => { colour = b.dataset.colour; });
+      $("rvskundo").onclick = () => { strokes.pop(); paint(); };
+      $("rvskclear").onclick = () => { strokes.length = 0; paint(); };
+      $("rvskcancel").onclick = () => { box.style.display = "none"; };
+      $("rvskdone").onclick = () => {
+        const W = Math.min(shot.width, 1400), H = Math.round(shot.height * W / shot.width), out = document.createElement("canvas");
+        out.width = W; out.height = H; const o = out.getContext("2d"); o.drawImage(shot, 0, 0, W, H);
+        for (const s of strokes) drawStroke(o, s, W, H);
+        const image = out.toDataURL("image/jpeg", 0.78);
+        change(() => { c.markup = { image, strokes, date: stamp(), author: author() }; c.view = camState(); c.updated = stamp(); });
+        box.style.display = "none"; open(c.id);
+      };
+    };
+  }, 520);
+}
+function drawStroke(g, s, w, h) {
+  const k = Math.max(w, h) / 900;
+  g.strokeStyle = g.fillStyle = s.colour; g.lineWidth = 3.5 * k; g.lineCap = g.lineJoin = "round";
+  const P = s.pts.map(p => [p[0] * w, p[1] * h]);
+  if (s.tool === "text") { g.font = `700 ${18 * k}px system-ui, sans-serif`; g.lineWidth = 4 * k; g.strokeStyle = "#fff"; g.strokeText(s.text, P[0][0], P[0][1]); g.fillText(s.text, P[0][0], P[0][1]); return; }
+  g.beginPath();
+  if (s.tool === "box" && P.length > 1) { g.strokeRect(P[0][0], P[0][1], P[1][0] - P[0][0], P[1][1] - P[0][1]); return; }
+  P.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+  if (s.tool === "arrow" && P.length > 1) {
+    const [a, b] = [P[0], P[P.length - 1]], ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = 16 * k;
+    g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(b[0] - L * Math.cos(ang - 0.45), b[1] - L * Math.sin(ang - 0.45));
+    g.lineTo(b[0] - L * Math.cos(ang + 0.45), b[1] - L * Math.sin(ang + 0.45)); g.closePath(); g.fill();
+  }
+}
+
+// ---------------------------------------------------------------- the list, filters and counts
+function visibleComments() {
+  const st = $("rvfstatus").value, cat = $("rvfcat").value, q = ($("rvsearch").value || "").toLowerCase();
+  let list = live().filter(c => (!st || (st === "unresolved" ? ["Open", "Answered"].includes(c.status) : c.status === st)) && (!cat || c.category === cat) &&
+    (!q || [c.title, c.text, c.author, c.category, ...c.thread.map(t => t.text + " " + t.author)].join(" ").toLowerCase().includes(q)));
+  const order = $("rvsort").value;
+  if (order === "station") list.sort((a, b) => ((a.range ? a.range.from : a.anchor && a.anchor.station) ?? 1e18) - ((b.range ? b.range.from : b.anchor && b.anchor.station) ?? 1e18));
+  else if (order === "priority") list.sort((a, b) => RANK[a.priority] - RANK[b.priority] || number(a) - number(b));
+  else if (order === "updated") list.sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
+  return list;
+}
+function refresh() {
+  const all = live(), counts = {};
+  for (const c of all) counts[c.status] = (counts[c.status] || 0) + 1;
+  $("rvcounts").innerHTML = all.length ? STATUSES.filter(s => counts[s]).map(s => `<span style="background:${COLOUR[s]}">${counts[s]} ${s.toLowerCase()}</span>`).join("") : `<span style="background:#90a4ae">No comments yet: 💬 Comment, then click the model</span>`;
+  const list = visibleComments();
+  $("rvlist").innerHTML = list.map(c => `<div class="rvitem${c.id === selected ? " sel" : ""}" data-id="${c.id}">
+    <span class="n" style="background:${COLOUR[c.status]}">${number(c)}</span><div style="flex:1;min-width:0"><div class="t">${esc(c.title) || "<i>No title</i>"}</div>
+    <div class="m">${esc(c.category)} · ${esc(c.priority)} · ${esc(c.author)}${c.range ? ` · ${stationText(c.range.from)}–${stationText(c.range.to)}` : c.anchor && c.anchor.station != null ? ` · ${stationText(c.anchor.station)}` : ""}${c.thread.length ? ` · ${c.thread.length} repl${c.thread.length > 1 ? "ies" : "y"}` : ""}${c.markup ? " · sketch" : ""}</div></div></div>`).join("") ||
+    (all.length ? `<div class="meta" style="padding:8px">No comment matches the filter.</div>` : "");
+  $("rvlist").querySelectorAll(".rvitem").forEach(el => el.onclick = () => { const c = review.comments.find(x => x.id === el.dataset.id); open(c.id); goTo(c); });
+  $("rvviews").innerHTML = review.views.map(v => `<button data-v="${v.id}" title="${esc(v.author || "")}">${esc(v.name)}</button>`).join("") || `<div class="meta">Views saved here travel with the reviewed copy.</div>`;
+  $("rvviews").querySelectorAll("button").forEach(b => b.onclick = () => { const v = review.views.find(x => x.id === b.dataset.v); goTo({ view: v.cam }); });
+  $("rvundo").disabled = !undoStack.length; $("rvredo").disabled = !redoStack.length;
+  buildPins(); draw();
+}
+$("rvfcat").innerHTML += CATEGORIES.map(c => `<option>${c}</option>`).join("");
+$("rvfstatus").innerHTML += STATUSES.map(s => `<option>${s}</option>`).join("");
+for (const id of ["rvfstatus", "rvfcat", "rvsort"]) $(id).onchange = refresh;
+$("rvsearch").oninput = refresh;
+$("rvauthor").value = store.get("lxreview:author") || "";
+$("rvauthor").onchange = e => store.set("lxreview:author", e.target.value.trim());
+
+// ---------------------------------------------------------------- saving, merging, register, report
+const baseName = () => (document.title || "scene").replace(/[^\w.-]+/g, "_").replace(/_review.*$/, "");
+function download(name, content, type) {
+  const a = document.createElement("a"); a.download = name; a.href = URL.createObjectURL(new Blob([content], { type })); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function withReview(html, data) {
+  const open_ = '<script id="review-data" type="application/json">', at = html.indexOf(open_);
+  if (at < 0) return null;
+  const end = html.indexOf("</" + "script>", at + open_.length);
+  return html.slice(0, at + open_.length) + JSON.stringify(data).replace(/</g, "\\u003c") + html.slice(end);
+}
+$("rvsavecopy").onclick = () => {
+  if (!window.ORIGINAL_HTML) { toast("The page is still opening: try again in a moment"); return; }
+  review.saved = stamp(); review.savedBy = author();
+  const page = withReview(window.ORIGINAL_HTML, review);
+  if (!page) { toast("This page cannot hold comments (an older viewer)"); return; }
+  const who = author().replace(/[^\w.-]+/g, "_"), day = new Date().toISOString().slice(0, 10);
+  download(`${baseName()}_review_${who}_${day}.html`, page, "text/html");
+  keep(); toast("Saved: send this file back to the designer");
+};
+$("rvmerge").onclick = () => $("rvfile").click();
+$("rvfile").onchange = async e => {
+  let added = 0, files = 0;
+  for (const f of e.target.files) {
+    const text = await f.text(); let data = null;
+    try {
+      if (/\.json$/i.test(f.name)) data = JSON.parse(text);
+      else { const m = /<script id="review-data" type="application\/json">([\s\S]*?)<\/script>/.exec(text); data = m && m[1].trim() !== "__REVIEW__" ? JSON.parse(m[1]) : null; }
+    } catch (err) { data = null; }
+    if (!data) { toast(`${f.name}: no review comments in it`); continue; }
+    const merged = merge(review, data); added += merged.merged; delete merged.merged; files++;
+    change(() => { review = merged; });
+  }
+  e.target.value = "";
+  if (files) toast(`Merged ${files} file(s): ${added} new comment(s), replies and changes brought in`);
+};
+function rows() {
+  return live().map(c => {
+    const a = c.anchor || {}, last = c.thread[c.thread.length - 1];
+    return { "#": number(c), id: c.id, status: c.status, priority: c.priority, category: c.category, title: c.title, comment: c.text, author: c.author,
+      created: c.created, updated: c.updated, path: (c.range && c.range.path) || a.path || "", station: a.station != null ? a.station.toFixed(2) : "",
+      offset: a.offset != null ? a.offset.toFixed(2) : "", from: c.range ? c.range.from.toFixed(2) : "", to: c.range ? c.range.to.toFixed(2) : "",
+      easting: a.world ? a.world[0].toFixed(3) : "", northing: a.world ? a.world[1].toFixed(3) : "", level: a.world ? a.world[2].toFixed(3) : "",
+      surface: a.surface || "", replies: c.thread.length, last_reply: last ? `${last.author}: ${last.text || ""}${last.status ? " [" + last.status + "]" : ""}` : "", sketch: c.markup ? "yes" : "" };
+  });
+}
+$("rvcsv").onclick = () => {
+  const data = rows(); if (!data.length) { toast("No comments yet"); return; }
+  const cols = Object.keys(data[0]), cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  download(`${baseName()}_comments.csv`, "﻿" + [cols.join(","), ...data.map(r => cols.map(k => cell(r[k])).join(","))].join("\r\n"), "text/csv");
+};
+$("rvjson").onclick = () => download(`${baseName()}_comments.json`, JSON.stringify(review, null, 1), "application/json");
+$("rvreport").onclick = () => {
+  const all = live(); if (!all.length) { toast("No comments yet"); return; }
+  const by = key => { const m = {}; for (const c of all) m[c[key]] = (m[c[key]] || 0) + 1; return m; };
+  const table = (title, m, colours) => `<table><tr><th>${title}</th><th>Comments</th></tr>${Object.entries(m).map(([k, v]) => `<tr><td>${colours ? `<span class="pill" style="background:${COLOUR[k]}">${esc(k)}</span>` : esc(k)}</td><td>${v}</td></tr>`).join("")}</table>`;
+  const page = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(document.title)} – review report</title><style>
+    body{font:13px/1.45 system-ui,Segoe UI,Arial,sans-serif;color:#1d2430;margin:28px auto;max-width:920px;padding:0 20px}
+    h1{font-size:22px;margin:0}.sub{color:#5b6575;margin:4px 0 18px}.pill{color:#fff;border-radius:9px;padding:1px 8px;font-size:11px;font-weight:700}
+    .sum{display:flex;gap:24px;flex-wrap:wrap}table{border-collapse:collapse;margin:6px 0 14px}td,th{border:1px solid #dde2e8;padding:4px 10px;text-align:left}th{background:#f2f4f8}
+    .c{border:1px solid #dde2e8;border-radius:8px;padding:12px 14px;margin:14px 0;page-break-inside:avoid}.c h2{font-size:15px;margin:0 0 4px;display:flex;gap:8px;align-items:center}
+    .m{color:#5b6575;font-size:12px}.t{white-space:pre-wrap;margin:8px 0}.c img{max-width:100%;border:1px solid #dde2e8;border-radius:6px;margin:6px 0}
+    .r{border-left:3px solid #c9ced6;padding:2px 10px;margin:6px 0}.r .t{margin:2px 0}@media print{.noprint{display:none}body{margin:10mm}}
+    </style></head><body><button class="noprint" onclick="print()" style="float:right">Print / PDF</button>
+    <h1>${esc(document.getElementById("title").textContent)} – design review</h1>
+    <div class="sub">${all.length} comment(s) · ${[...new Set(all.map(c => c.author))].map(esc).join(", ")} · report ${shortDate(stamp())}${S.crs && S.crs.authid ? " · " + esc(S.crs.authid) : ""}</div>
+    <div class="sum">${table("Status", by("status"), true)}${table("Priority", by("priority"))}${table("Category", by("category"))}</div>
+    ${all.map(c => `<div class="c"><h2><span class="pill" style="background:${COLOUR[c.status]}">${number(c)} · ${esc(c.status)}</span>${esc(c.title) || "<i>No title</i>"}</h2>
+      <div class="m">${esc(c.category)} · ${esc(c.priority)} priority · ${esc(c.author)}, ${shortDate(c.created)}</div><div class="m">${esc(whereText(c))}</div>
+      ${c.text ? `<div class="t">${esc(c.text)}</div>` : ""}${c.markup ? `<img src="${c.markup.image}" alt="">` : ""}
+      ${c.thread.map(t => `<div class="r"><div class="m"><b>${esc(t.author)}</b> · ${shortDate(t.date)}${t.status ? ` · <span class="pill" style="background:${COLOUR[t.status]}">${esc(t.status)}</span>` : ""}</div>${t.text ? `<div class="t">${esc(t.text)}</div>` : ""}</div>`).join("")}</div>`).join("")}
+    </body></html>`;
+  const w = window.open("", "_blank");
+  if (w) { w.document.write(page); w.document.close(); } else download(`${baseName()}_review_report.html`, page, "text/html");
+};
+$("rvsaveview").onclick = () => {
+  const name = prompt("Name of the view", `View ${review.views.length + 1}`); if (!name) return;
+  change(() => review.views.push({ id: uid(), name, author: author(), created: stamp(), cam: camState() }));
+};
+$("rvundo").onclick = undo; $("rvredo").onclick = redo;
+
+// ---------------------------------------------------------------- the section cut
+let cutStation = null;
+const cutPath = () => paths[+$("rvcutpath").value] || paths[0];
+if (!paths.length) { $("rvcut").style.display = "none"; [...document.querySelectorAll("#rvpanel h2")].find(h => h.textContent === "Section cut").nextElementSibling.style.display = "none"; }
+paths.forEach((p, i) => { const o = document.createElement("option"); o.value = i; o.textContent = p.name; $("rvcutpath").appendChild(o); });
+if (paths.length < 2) $("rvcutpath").style.display = "none";
+function setCut(station, on = true, flip = sectionCut.flip) {
+  const path = cutPath(); if (!path) return;
+  const st = path.stations; station = Math.max(st[0], Math.min(st[st.length - 1], station));
+  const a = pathAt(path, Math.max(station - 2, st[0])), b = pathAt(path, Math.min(station + 2, st[st.length - 1]));
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+  cutStation = station; sectionCut.on = on; sectionCut.flip = flip; sectionCut.point = pathAt(path, station); sectionCut.normal = [dx / L, dy / L];
+  $("rvcuton").checked = on; $("rvcutflip").checked = flip; $("rvcutsta").value = stationText(station); $("rvcut").classList.toggle("on", on);
+  refresh();
+}
+function cutHere() {                 // at the station nearest the camera target, looking at the cut face
+  const near = along(cam.target), path = near ? pathNamed(near.path) : cutPath(); if (!path) return;
+  $("rvcutpath").value = paths.indexOf(path);
+  setCut(near ? near.station : path.stations[0], true);
+  const n = sectionCut.flip ? [-sectionCut.normal[0], -sectionCut.normal[1]] : sectionCut.normal;
+  flyTo({ target: sectionCut.point, azimuth: Math.atan2(n[0], n[1]), elevation: 0.12, distance: Math.min(Math.max(cam.distance, 60), 160) });
+}
+$("rvcut").onclick = () => { if (sectionCut.on) { sectionCut.on = false; $("rvcuton").checked = false; $("rvcut").classList.remove("on"); refresh(); } else cutHere(); };
+$("rvcuton").onchange = e => { if (e.target.checked) { if (cutStation === null) cutHere(); else setCut(cutStation, true); } else { sectionCut.on = false; $("rvcut").classList.remove("on"); refresh(); } };
+$("rvcutsta").onchange = e => { const v = parseStation(e.target.value); if (v !== null) setCut(v, true); };
+$("rvcutflip").onchange = e => setCut(cutStation ?? cutPath().stations[0], sectionCut.on, e.target.checked);
+$("rvcutpath").onchange = () => setCut(cutPath().stations[0], sectionCut.on);
+const stepCut = (e, sign) => { if (cutStation === null) return cutHere(); setCut(cutStation + sign * (e.shiftKey ? 100 : 20), true);
+  if (sectionCut.on) flyTo({ target: sectionCut.point }, 250); };
+$("rvcutback").onclick = e => stepCut(e, -1); $("rvcutfwd").onclick = e => stepCut(e, 1);
+
+// ---------------------------------------------------------------- bar buttons, keys and help
+$("rvcomment").onclick = () => setMode("comment");
+$("rvrange").onclick = () => setMode("range");
+$("rvmeasurebtn").onclick = () => setMode("measure");
+$("rvpinsbtn").onclick = () => { pinsOn = !pinsOn; $("rvpinsbtn").classList.toggle("on", pinsOn); draw(); };
+const HELP = [["Mouse", ""], ["Drag", "rotate (all the way round, and below the ground)"], ["Right-drag, Shift-drag", "pan"],
+  ["Ctrl-drag, middle-drag", "move up and down (under a bridge, into a cut)"], ["Wheel", "zoom towards the cursor"],
+  ["Double-click", "orbit around that point from now on"], ["Click", "read a surface (or place a comment in comment mode)"],
+  ["Keys", ""], ["W A S D", "move forward, left, back, right"], ["Q E", "down, up"], ["← → ↑ ↓", "orbit and tilt"], ["+ −", "zoom"],
+  ["F", "fit the model"], ["P", "plan view"], ["C", "new comment (click the model)"], ["R", "comment on a stretch (click start and end)"],
+  ["M", "measure (two clicks)"], ["X", "section cut at the station in view; [ and ] step it 20 (Shift: 100)"],
+  ["N B", "next and previous comment"], ["Esc", "stop, close"], ["Ctrl+Z, Ctrl+Y", "undo, redo comments"], ["?", "this help"],
+  ["Review", ""], ["Comments", "are kept in this browser as you type. 'Save reviewed copy' downloads this page with them in it: send that file back. Designers 'Merge…' the copies of several reviewers, answer with replies and statuses, and load them into QGIS (6. Design review → Load Review Comments)."]];
+$("rvhelp").firstElementChild.innerHTML = `<h3 style="margin-top:0">Moving around and reviewing</h3><table>${HELP.map(([k, v]) => v ? `<tr><td>${k.split(", ").map(x => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${esc(v)}</td></tr>` : `<tr><td colspan="2"><b>${k}</b></td></tr>`).join("")}</table><div class="rvbtns"><button onclick="this.closest('#rvhelp').style.display='none'">Close</button></div>`;
+$("rvhelpbtn").onclick = () => $("rvhelp").style.display = "flex";
+$("rvhelp").onclick = e => { if (e.target === $("rvhelp")) $("rvhelp").style.display = "none"; };
+const keysDown = new Set();
+let flying = false;
+function flyLoop() {                  // smooth keyboard movement while keys are held
+  if (!keysDown.size) { flying = false; return; }
+  flying = true;
+  const sp = cam.distance * 0.012, f = [-Math.sin(cam.azimuth), -Math.cos(cam.azimuth)], r = [-Math.cos(cam.azimuth), Math.sin(cam.azimuth)];
+  const mv = (v, s) => { cam.target[0] += v[0] * s; cam.target[1] += v[1] * s; };
+  if (keysDown.has("w")) mv(f, sp); if (keysDown.has("s")) mv(f, -sp); if (keysDown.has("d")) mv(r, -sp); if (keysDown.has("a")) mv(r, sp);
+  if (keysDown.has("e")) cam.target[2] += sp / Math.max(ve, 1e-6); if (keysDown.has("q")) cam.target[2] -= sp / Math.max(ve, 1e-6);
+  if (keysDown.has("arrowleft")) cam.azimuth += 0.025; if (keysDown.has("arrowright")) cam.azimuth -= 0.025;
+  if (keysDown.has("arrowup")) cam.elevation = Math.min(1.55, cam.elevation + 0.018); if (keysDown.has("arrowdown")) cam.elevation = Math.max(-1.45, cam.elevation - 0.018);
+  render(canvas.width, canvas.height); requestAnimationFrame(flyLoop);
+}
+const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape") { if ($("rvsketch").style.display === "flex") return; $("rvhelp").style.display = "none"; if (mode) setMode(null); else if (selected) close(); return; }
+  if (typing(e) || $("rvsketch").style.display === "flex") return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (["w", "a", "s", "d", "q", "e", "arrowleft", "arrowright", "arrowup", "arrowdown"].includes(k)) {
+    e.preventDefault(); if (cam.free) stopDrive(true); keysDown.add(k); if (!flying) requestAnimationFrame(flyLoop); return;
+  }
+  if (k === "+" || k === "=") { cam.distance *= 0.85; draw(); }
+  else if (k === "-" || k === "_") { cam.distance /= 0.85; draw(); }
+  else if (k === "f") { fitTo(canvas.width, canvas.height); draw(); }
+  else if (k === "p") flyTo({ elevation: 1.55, azimuth: Math.PI });
+  else if (k === "c") setMode("comment");
+  else if (k === "r") setMode("range");
+  else if (k === "m") setMode("measure");
+  else if (k === "x") $("rvcut").click();
+  else if (k === "[" || k === "]") stepCut(e, k === "]" ? 1 : -1);
+  else if (k === "n" || k === "b") {
+    const list = visibleComments(); if (!list.length) return;
+    const i = list.findIndex(c => c.id === selected), next = list[(i + (k === "n" ? 1 : -1) + list.length) % list.length];
+    open(next.id); goTo(next);
+  } else if (k === "?" || k === "/") $("rvhelp").style.display = "flex";
+  else if ((k === "delete" || k === "backspace") && selected) $("rvcdel") && $("rvcdel").click();
+});
+window.addEventListener("keyup", e => keysDown.delete(e.key.toLowerCase()));
+window.addEventListener("blur", () => keysDown.clear());
+window.addEventListener("beforeunload", e => {      // comments kept in the browser, but not yet in a file: say so
+  if (JSON.stringify(review) !== fromFile && !review.saved) { e.preventDefault(); e.returnValue = ""; }
+});
+
+window.review = { get data() { return review; }, merge, withReview, open, setMode, setCut, along, rows };
+refresh(); showSaved();
+if (/(^|[#&])comment=([^&]+)/.test(location.hash)) {     // viewer.html#comment=3 opens comment 3
+  const n = +/comment=([^&]+)/.exec(location.hash)[1], c = live()[n - 1]; if (c) { open(c.id); setTimeout(() => goTo(c), 300); }
+}
+})();
+
+// ---------------------------------------------------------------- the panel: each section folds (remembered)
+{
+  const panel = document.getElementById("panel");
+  const folded = (() => { try { return JSON.parse(localStorage.getItem("lxviewer:folded") || "[]"); } catch (e) { return []; } })();
+  for (const h of [...panel.querySelectorAll("h2")]) {
+    const body = document.createElement("div"); body.className = "pbody";
+    let n = h.nextSibling;
+    // up to the next heading, or the next block that holds its own (Ground, Along the road, Drive through)
+    while (n && !(n.nodeType === 1 && (n.tagName === "H2" || n.querySelector("h2")))) { const next = n.nextSibling; body.appendChild(n); n = next; }
+    h.after(body);
+    const key = h.textContent.trim();
+    const set = on => { h.classList.toggle("folded", on); body.style.display = on ? "none" : ""; };
+    set(folded.includes(key) || (!folded.length && ["Saved views", "A3 sheet", "Save image", "Legend", "Section cut"].includes(key) && key !== "Legend"));
+    h.onclick = () => {
+      set(!h.classList.contains("folded"));
+      const now = [...panel.querySelectorAll("h2.folded")].map(x => x.textContent.trim());
+      try { localStorage.setItem("lxviewer:folded", JSON.stringify(now.length ? now : ["-"])); } catch (e) { /* not kept */ }
+    };
+  }
+}
 window.sceneViewer = { setView, render, cam, get ve() { return ve; } };
 if (/(^|[#&])panel\b/.test(location.hash)) document.body.classList.add("sheet");     // viewer.html#panel opens the sheet
 if (touchDevice) document.getElementById("hint").textContent = "One finger rotates · two fingers zoom and pan · tap reads a surface";
