@@ -3,7 +3,7 @@ name=LandXML Road & Terrain GIS Tools
 qgisMinimumVersion=3.44
 qgisMaximumVersion=4.99
 description=Civil 3D, OpenRoads and generic LandXML in QGIS: terrain, road geometry, profile and cross-section viewers, earthworks quantities, site-grading quantities and edges, offline 3D scenes, design reports and a geometric design review (alignment phasing, sight distance, barriers) against Kenya RDM 1.3 or AASHTO.
-version=1.11.1
+version=1.12.0
 author=Edmond Akello
 email=francenicklaus@gmail.com
 about=Brings LandXML road and terrain data into QGIS and turns it into review-ready reports.
@@ -11,6 +11,8 @@ about=Brings LandXML road and terrain data into QGIS and turns it into review-re
     Import: TIN surfaces to GeoTIFF, surface boundaries, breaklines and feature lines; horizontal alignments with true arc-length stationing; vertical and existing-ground profiles; 3D centrelines; station points; Civil 3D corridor cross-sections placed along their alignment; a Complete Road Design GeoPackage export.
 
     Review and report: a Station & Offset Locator dock (map clicks or manual engineering station input, signed offsets and map markers); a Profile Viewer dock (click an alignment to see existing ground against design, with cut/fill shading, transitions and a cross-section tab); cut/fill, corridor and TIN-to-TIN quantities with mass haul and side-slope areas for grassing; cross-section sheets as PDF, HTML or PNG; a Road Design Report with plan, curvature, gradient, long-section and superelevation diagrams.
+
+    Design: a Plan Editor, a profile design tab with an optimised first profile, and a Corridor Section Editor build a road corridor (cross-sections, feature lines, surfaces, quantities, bill of quantities) for Civil 3D and OpenRoads, guided by a Workflow panel; offline 3D scenes carry design review comments back from reviewers.
 
     Site grading: exact cut and fill from a volume surface or from design and existing-ground surfaces (no grid), platform levels and falls, basin stage–storage with freeboard checks, multi-site earthwork balance under shrinkage factors, and revision comparison by zone.
 
@@ -22,7 +24,15 @@ about=Brings LandXML road and terrain data into QGIS and turns it into review-re
 repository=https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools
 tracker=https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools/issues
 homepage=https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools
-changelog=1.11.1
+changelog=1.12.0
+    - Road design in QGIS: a Plan Editor (PIs, curves and spirals on the map), a Profile Viewer design tab (an optimised first profile from the ground with the standard's K values, editable PVIs and curves, advisories for climbing lanes, escape ramps, high fills and deep cuts) and a Corridor Section Editor (assemblies from Kenya RDM 1.3 or AASHTO templates, regions, features, superelevation and widening, pavement build-ups), building a corridor with cross-sections, feature lines, surfaces, quantities and a bill of quantities. Every change is kept and offered back after a restart.
+    - Civil 3D and OpenRoads exchange by stage (alignment, profile, surfaces, corridor), with feature lines that import as Civil 3D feature lines; setting-out data (Excel, report, total-station CSV).
+    - A Workflow panel guides plan → profile → sections → reports and 3D → export.
+    - Land development: design surfaces from shapes (platforms, basins, pits, stockpiles, terraces) and DEM to LandXML TIN.
+    - 3D viewer: design review with comments, stretches and sketches that travel in the HTML file, reply threads, merging of several reviewers, a review report and CSV register; Load and Answer Review Comments tools in QGIS; zoom to the cursor, orbit about any point, fly keys, a section cut along the road and a measure tool.
+    - 3D scenes: finished designs shown with nothing to fill in (the road painted with the design's own widths); waterways, vegetation, other roads, drive-through cameras and video; generated structures marked proposed.
+    - Faster corridor builds and quantities on long roads; fixes from three rounds of testing.
+    1.11.1
     - Passes the plugins.qgis.org Qt6 compatibility check (advanced-parameter flag).
     1.11.0
     - Large LandXML files open and grade quickly: TIN blocks are streamed from the file, surfaces can be read only where they matter, and an optional binary cache makes second runs fast. Road tools are several times faster on large corridor exports.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.12.0 — 2026-12-03
+
 ### Fixed (third test review)
 - Workflow panel: Reports and 3D (and Export) did nothing when clicked, here and from the Section Editor's next-step
   button: the tools were opened under a wrong provider id, which QGIS ignores silently. They open now, with the
