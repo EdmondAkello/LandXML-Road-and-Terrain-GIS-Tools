@@ -649,7 +649,7 @@ class SectionEditorDock(QgsDockWidget):
     # ---- what the user chose for each file (axis order, CRS, ground), so a file reopens ready to load
     @staticmethod
     def _file_key(path):
-        return hashlib.md5(os.path.normcase(os.path.abspath(path)).encode("utf-8")).hexdigest()
+        return hashlib.md5(os.path.normcase(os.path.abspath(path)).encode("utf-8"), usedforsecurity=False).hexdigest()
 
     def _remembered(self, path):
         try:
@@ -1869,7 +1869,7 @@ class SectionEditorDock(QgsDockWidget):
 
             folder = os.path.join(QgsApplication.qgisSettingsDirPath(), "landxml_autosave")
         key = hashlib.md5(f"{os.path.normcase(os.path.abspath(project['landxml']))}|{project.get('alignment', '')}"
-                          .encode("utf-8")).hexdigest()
+                          .encode("utf-8"), usedforsecurity=False).hexdigest()
         return os.path.join(folder, f"corridor_{key}.json")
 
     def _autosave(self):
