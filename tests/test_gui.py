@@ -523,6 +523,32 @@ class PluginGuiTests(unittest.TestCase):
         self.assertIn("plan.xml", workflow.labels["plan"].text())               # results replayed into the panel
         plugin._record("corridor", "/tmp/corridor.xml", "Road A")
         self.assertEqual(workflow.latest_road(), ("/tmp/corridor.xml", "Road A"))
+        # the Reports and 3D menu opens the tools (a wrong provider id made every entry do nothing, silently)
+        from landxml_plugin.gui import workflow as wf
+        from landxml_plugin.provider import LandXMLTinToGeoTIFFProvider
+        self.assertEqual(wf.PROVIDER, LandXMLTinToGeoTIFFProvider.PROVIDER_ID)
+        from qgis.core import QgsApplication
+        registry = QgsApplication.processingRegistry()
+        registered = registry.providerById(wf.PROVIDER) is not None
+        if not registered:
+            registry.addProvider(LandXMLTinToGeoTIFFProvider())
+        opened = []
+        try:
+            import processing
+        except ImportError:                       # QGIS's processing plugin is not on the path in every test run
+            processing = None
+        if processing is not None:
+            original = processing.execAlgorithmDialog
+            processing.execAlgorithmDialog = lambda alg_id, params: opened.append((alg_id, params))
+            workflow._menu = lambda items: [slot() for _text, slot in items if "Profile Viewer" not in _text]
+            try:
+                workflow._reports()
+            finally:
+                processing.execAlgorithmDialog = original
+            self.assertEqual([a for a, _p in opened], [f"landxml_tin:{n}" for n in (
+                "landxml_design_report", "landxml_design_review", "landxml_cross_section_sheets", "landxml_setting_out",
+                "landxml_3d_scene")])
+            self.assertEqual(opened[-1][1], {"INPUT": "/tmp/corridor.xml"})
         plugin.pick_on_map()
         self.assertIs(iface.canvas.mapTool(), plugin.viewer.tool)
         plugin.unload()
@@ -845,6 +871,20 @@ class SectionEditorTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(out))
         self.assertTrue(os.path.isfile(out[:-4] + "_quantities.xlsx"))
         self.assertTrue(os.path.isfile(out[:-4] + "_report.html"))
+
+    def test_build_is_kept_until_the_corridor_changes(self):
+        """Preview, Build, Export and the next step share one build (a 60 km road took a minute each); any edit
+        builds again."""
+        dock = self.dock
+        first = dock._built()
+        self.assertIsNotNone(first)
+        self.assertIs(dock._built(), first)                          # nothing changed: the same build
+        dock.preview_on_map()
+        self.assertIs(dock._built(), first)
+        dock._apply(lambda p: p["stations"].update(interval=25.0))
+        second = dock._built()
+        self.assertIsNot(second, first)
+        self.assertNotEqual(len(second.sections), len(first.sections))
 
     def test_adopts_a_profile_saved_in_the_profile_viewer(self):
         from landxml_plugin.landxml.writer import VerticalProfile

@@ -16,7 +16,7 @@ from qgis.gui import QgsDockWidget
 
 from .dock_utils import icon, setup_dock
 
-PROVIDER = "landxml_tin_to_geotiff"
+PROVIDER = "landxml_tin"           # LandXMLTinToGeoTIFFProvider.PROVIDER_ID (a test keeps them equal)
 
 
 class WorkflowDock(QgsDockWidget):
@@ -123,10 +123,27 @@ class WorkflowDock(QgsDockWidget):
             editor.set_file(latest[0])
 
     def _dialog(self, algorithm, params):
+        """Open a tool's dialog with the step's file filled in; says so when it cannot (never silent)."""
+        from qgis.core import QgsApplication
+
+        algorithm_id = f"{PROVIDER}:{algorithm}"
+        if QgsApplication.processingRegistry().algorithmById(algorithm_id) is None:
+            self._say(f"The tool {algorithm_id} is not loaded: enable the plugin's Processing provider "
+                      "(Settings → Options → Processing → Providers).")
+            return False
         try:
             import processing
-            processing.execAlgorithmDialog(f"{PROVIDER}:{algorithm}", params)
-        except (ImportError, AttributeError, RuntimeError):
+            processing.execAlgorithmDialog(algorithm_id, {k: v for k, v in params.items() if v})
+        except (ImportError, AttributeError, RuntimeError) as exc:
+            self._say(f"Could not open {algorithm}: {exc}")
+            return False
+        return True
+
+    def _say(self, text):
+        iface = getattr(self.plugin, "iface", None)
+        try:
+            iface.messageBar().pushWarning("LandXML workflow", text)
+        except (AttributeError, RuntimeError):
             pass
 
     def _menu(self, items):

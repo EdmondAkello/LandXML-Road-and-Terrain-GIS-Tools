@@ -48,10 +48,14 @@ ROAD_COLOURS = {"carriageway": "#4b4d50", "shoulder": "#8d8578", "verge": "#93a4
                 "marking": "#f2f2ee", "centre": "#f2f2ee"}
 
 
-def road_style(carriageway=7.0, shoulder=1.5, lanes=2):
+def road_style(carriageway=7.0, shoulder=1.5, lanes=2, design=False):
     """A finished-road style: the viewer paints asphalt, edge and lane lines, a dashed centre line,
-    shoulders and verges from each point's offset from the alignment; batters by slope."""
+    shoulders and verges from each point's offset from the alignment; batters by slope.
+
+    ``design``: the widths are read from the design itself when the scene is built (see ``road_paint``); the
+    numbers are then only the fallback (the shoulder width inside a formation found from the surface)."""
     return {"attribute": "road", "carriageway": float(carriageway), "shoulder": float(shoulder), "lanes": int(lanes),
+            "design": bool(design),
             "colors": ROAD_COLOURS,
             "classes": [{"low": None, "high": None, "color": ROAD_COLOURS["carriageway"], "label": f"Carriageway {carriageway:g}"},
                         {"low": None, "high": None, "color": ROAD_COLOURS["shoulder"], "label": f"Shoulders {shoulder:g}"},
@@ -167,8 +171,13 @@ def parse_style(text, attribute=None):
     if not text:
         return dict(PRESETS[attribute or "elevation"])
     if text.lower().startswith("road"):
-        values = [float(v) for v in text[4:].replace(":", " ").replace(",", " ").split()] if text[4:].strip() else []
-        return road_style(*values[:3]) if values else road_style()
+        # 'road' or 'road: design' paints the design's own widths; 'road: 7, 1.5, 2' paints the widths given
+        rest = text[4:].replace(":", " ").replace(",", " ").split()
+        design = not rest or rest[0].lower() in ("design", "auto")
+        values = [float(v) for v in (rest[1:] if rest and rest[0].lower() in ("design", "auto") else rest)]
+        if design:
+            return road_style(7.0, values[0] if values else 1.5, 2, design=True)
+        return road_style(*values[:3])
     if text.lower().startswith("plain"):
         color = text[5:].strip() or "#cfd8c4"
         return {"attribute": attribute or "elevation", "breaks": [], "colors": [color], "labels": ["Surface"]}

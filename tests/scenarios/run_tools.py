@@ -153,7 +153,7 @@ def run(algorithms, tool, params, crs=None):
     numbers = {k: round(v, 3) if isinstance(v, float) else v for k, v in (result or {}).items()
                if isinstance(v, (int, float)) and not isinstance(v, bool)}
     return {"tool": tool, "status": status, "seconds": round(time.time() - started, 2), "message": message,
-            "warnings": warnings[:10], "numbers": numbers,
+            "warnings": warnings[:10], "numbers": numbers, "log": feedback.lines,
             "files": sorted({str(v) for v in (result or {}).values() if isinstance(v, str) and _is_file(v)})}
 
 

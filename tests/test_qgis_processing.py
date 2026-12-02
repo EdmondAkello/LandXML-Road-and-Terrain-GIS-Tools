@@ -1319,6 +1319,37 @@ class QgisProcessingTests(unittest.TestCase):
             z = TinIndex(xyz, faces).sample(np.array([[15.0, 10.0]]))
             self.assertAlmostEqual(float(z[0]), 100.25, delta=0.3)        # inside the pad, from its vertex levels
 
+    def test_finished_design_scene_needs_no_road_parameters(self):
+        """A built corridor (ground, top, datum, coded feature lines) shown with nothing chosen: the ground plain,
+        the top painted as the road with the design's own widths, the datum left out."""
+        from landxml_plugin.landxml import corridor_build as cb
+        from landxml_plugin.landxml.scene import load_scene
+        from tests.test_section_editor import curved_road
+
+        algorithm = self.algorithms["landxml_3d_scene"]
+        with tempfile.TemporaryDirectory() as directory:
+            road = curved_road(os.path.join(directory, "road.xml"))
+            project = cb.new_project(road, "Curved", "FRL", "kenya_rdm13_2025_sections", "R4 single carriageway", True,
+                                     80, {"type": "tin", "path": road, "surface": "EG"})
+            corridor = cb.write_corridor_landxml(cb.build_corridor(project), os.path.join(directory, "corridor.xml"),
+                                                 True, "civil3d")
+            feedback = QgsProcessingFeedback()
+            lines = []
+            feedback.pushInfo = lines.append
+            result = algorithm.processAlgorithm(dict(self._params(corridor, "EPSG:21037"), METHOD=1, SURFACES="", VERTICAL_UNIT=1,
+                                                     OUTPUT_FOLDER=str(Path(directory) / "scene")), self.context, feedback)
+            scene, _folder = load_scene(result["SCENE"])
+            styles = {s["name"]: s["style"] for s in scene["surfaces"]}
+            self.assertIn("EG", styles)
+            self.assertNotIn("Corridor Datum", styles)
+            top = styles["Corridor Top"]
+            self.assertEqual(top["attribute"], "road")
+            self.assertTrue(top["design"])
+            self.assertAlmostEqual(top["carriageway"], 7.3, delta=0.05)          # 2 x 3.65 m lanes, read from ETW
+            self.assertAlmostEqual(top["shoulder"], 2.5, delta=0.05)
+            self.assertTrue(any("feature lines" in line for line in lines), lines)
+            self.assertTrue(any("Finished design" in line for line in lines), lines)
+
     def test_road_scene_with_surfaces_rasters_contours_and_linework(self):
         from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsRasterLayer, QgsVectorLayer
         from landxml_plugin.landxml.scene import load_scene, read_ply
@@ -1414,7 +1445,17 @@ class QgisProcessingTests(unittest.TestCase):
                                                     SYNTHETIC="Main", SYN_GROUND="EG", SYN_STRUCTURES="1+030 = box 2 x 1.5 x 1.0; 1+060-1+080 = bridge, span 10",
                                                     OUTPUT_FOLDER=str(Path(directory) / "structures")), self.context, self.feedback)
             built_scene, _built_folder = load_scene(built["SCENE"])
-            self.assertTrue(any(s["name"] == "Structures (concept)" for s in built_scene["surfaces"]))
+            concept = [s for s in built_scene["surfaces"] if s["name"] == "Structures (concept) (proposed)"]
+            self.assertTrue(concept and concept[0]["proposed"])
+            bridge_layers = {s["id"] for s in built_scene["surfaces"] if s["id"].startswith("structures_")}
+            callouts = [label for label in built_scene["labels"] if label["kind"] == "structure"]
+            self.assertTrue(any(label["text"].startswith("Proposed bridge") for label in callouts), callouts)
+            for label in callouts:                     # each hides with its layers in the viewer
+                self.assertTrue(label["layers"])
+                if label["text"].startswith("Proposed bridge"):
+                    self.assertTrue(bridge_layers & set(label["layers"]))
+                else:
+                    self.assertEqual(label["layers"], ["structures"])
             names = [v["name"] for v in built_scene["views"]]
             self.assertTrue(any(n.startswith("box 1+030") for n in names), names)
             self.assertTrue(any(n.startswith("Bridge 10") for n in names), names)

@@ -30,9 +30,10 @@ from qgis.core import (
 )
 from qgis.gui import QgsDockWidget, QgsMapToolEmitPoint, QgsProjectionSelectionWidget, QgsVertexMarker
 from .dock_utils import setup_dock
-from qgis.PyQt.QtCore import Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QCoreApplication, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
+    QProgressDialog,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -1787,6 +1788,54 @@ class SectionEditorDock(QgsDockWidget):
         self._message(f"Station {station:.2f}, offset {offset:+.2f}")
         self.set_station(station)
 
+    # ---- builds: shown with progress (QGIS stays responsive) and kept until the corridor changes
+    class _Cancelled(Exception):
+        pass
+
+    def _progress(self, title):
+        dialog = QProgressDialog(title, "Cancel", 0, 100, self)
+        dialog.setWindowTitle("Corridor Section Editor")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(300)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.setValue(0)
+        return dialog
+
+    def _step(self, dialog, value, text):
+        if dialog is None:
+            return
+        dialog.setLabelText(text)
+        dialog.setValue(int(value))
+        QCoreApplication.processEvents()
+        if dialog.wasCanceled():
+            raise self._Cancelled()
+
+    def _build_key(self):
+        project = {k: v for k, v in self.project.items() if not k.startswith("_")}
+        return id(self.context), json.dumps(project, sort_keys=True, default=str)
+
+    def _built(self, title="Building the corridor", progress=None):
+        """The corridor of the current project: the last build when nothing has changed since (Preview, Build,
+        Export and the next step share it), otherwise built with a progress dialog. None when cancelled."""
+        key = self._build_key()
+        cached = getattr(self, "_build_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        own = progress is None
+        dialog = self._progress(title) if own else progress
+        try:
+            result = cb.build_corridor(self.project, context=self.context,
+                                       progress=lambda v, m: self._step(dialog, v * 0.8 if not own else v, m))
+        except self._Cancelled:
+            self._message("Cancelled.")
+            return None
+        finally:
+            if own:
+                dialog.close()
+        self._build_cache = (key, result)
+        return result
+
     def preview_on_map(self):
         if self.context is None:
             return
@@ -1794,7 +1843,9 @@ class SectionEditorDock(QgsDockWidget):
         if crs is None:
             self._message("Choose the file CRS to preview the edges on the map.", Qgis.MessageLevel.Warning)
             return
-        result = cb.build_corridor(self.project, context=self.context)
+        result = self._built("Previewing the corridor edges")
+        if result is None:
+            return
         layer = QgsVectorLayer(f"LineStringZ?crs={crs.authid()}&field=code:string&field=side:string&field=element:string",
                                "Section editor edges (preview)", "memory")
         features = []
@@ -1998,14 +2049,25 @@ class SectionEditorDock(QgsDockWidget):
         if os.path.abspath(path) == os.path.abspath(self.project["landxml"]):
             QMessageBox.warning(self, "Corridor Section Editor", "The source LandXML is never overwritten; choose a new file.")
             return
-        result = cb.build_corridor(self.project, context=self.context)
-        ground = (self.project.get("ground") or {}).get("type", "none") != "none"
-        cb.write_corridor_landxml(result, path, include_ground_surface=ground, target=self.target_combo.currentData())
-        q = cq.quantities(result)
-        base = os.path.splitext(path)[0]
-        with open(base + "_report.html", "w", encoding="utf-8") as stream:
-            stream.write(cq.report_html(result, q, title=f"{self.project['alignment']} corridor"))
-        cq.write_boq(base + "_quantities.xlsx", q)
+        progress = self._progress("Building the corridor")
+        try:
+            result = self._built("Building the corridor", progress)
+            if result is None:
+                return
+            ground = (self.project.get("ground") or {}).get("type", "none") != "none"
+            self._step(progress, 80, "Writing the corridor LandXML")
+            cb.write_corridor_landxml(result, path, include_ground_surface=ground, target=self.target_combo.currentData())
+            self._step(progress, 92, "Quantities and report")
+            q = cq.quantities(result)
+            base = os.path.splitext(path)[0]
+            with open(base + "_report.html", "w", encoding="utf-8") as stream:
+                stream.write(cq.report_html(result, q, title=f"{self.project['alignment']} corridor"))
+            cq.write_boq(base + "_quantities.xlsx", q)
+        except self._Cancelled:
+            self._message("Cancelled; nothing was written.")
+            return
+        finally:
+            progress.close()
         if self.project_path is None:
             cb.save_project(self.project, base + "_project.json")
             self.project_path = base + "_project.json"
@@ -2026,9 +2088,19 @@ class SectionEditorDock(QgsDockWidget):
         if os.path.abspath(path) == os.path.abspath(self.project["landxml"]):
             self._message("The source LandXML is never overwritten; choose a new file.", Qgis.MessageLevel.Warning)
             return None
-        result = cb.build_corridor(self.project, context=self.context)
-        cb.write_corridor_landxml(result, path, include_ground_surface=True, target=self.target_combo.currentData(),
-                                  stage=stage)
+        progress = self._progress("Exporting the design")
+        try:
+            result = self._built("Building the corridor", progress)
+            if result is None:
+                return None
+            self._step(progress, 80, "Writing the LandXML")
+            cb.write_corridor_landxml(result, path, include_ground_surface=True, target=self.target_combo.currentData(),
+                                      stage=stage)
+        except self._Cancelled:
+            self._message("Cancelled; nothing was written.")
+            return None
+        finally:
+            progress.close()
         self._message(f"Exported the {stage} stage to {path}.")
         return path
 

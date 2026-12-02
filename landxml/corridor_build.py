@@ -712,6 +712,9 @@ def refresh_context(context):
     return context
 
 
+MIN_STATION_GAP = 0.005           # stations closer than this (file units) are one station
+
+
 def station_list(context):
     project, frame = context["project"], context["frame"]
     spec = project.get("stations") or {}
@@ -731,7 +734,17 @@ def station_list(context):
         st += cf.key_stations(context.get("features", []))
     st += [float(s) for s in spec.get("extra") or []]
     st = sorted({round(s, 4) for s in st if start - 1e-6 <= s <= end + 1e-6})
-    return st
+    # stations a hair apart (a PVI written to four decimals beside the alignment end, two key points of one
+    # element) would give zero-length feature-line segments and duplicate surface points: keep one of them,
+    # the alignment's own start and end first
+    merged = []
+    for s in st:
+        if merged and s - merged[-1] < MIN_STATION_GAP:
+            if abs(s - end) < 1e-6:
+                merged[-1] = s
+            continue
+        merged.append(s)
+    return merged
 
 
 def ground_profiles(context, stations, xy, normal):
@@ -841,8 +854,11 @@ def _distinct(offsets):
 def section_plan(section, offsets, levels):
     xy, normal = section["xy"], section["normal"]
     offsets = np.asarray(offsets, float)
-    plan = xy[None, :] + normal[None, :] * offsets[:, None]
-    return np.column_stack([plan, np.asarray(levels, float)])
+    out = np.empty((len(offsets), 3))
+    out[:, 0] = xy[0] + normal[0] * offsets
+    out[:, 1] = xy[1] + normal[1] * offsets
+    out[:, 2] = levels
+    return out
 
 
 def corridor_surface(result, which="top"):
@@ -977,7 +993,8 @@ def _civil3d_segments(frame, st, off, xyz, curves, lines_, weed):
         j = k + 1
         while j + 1 < n and _collinear(xyz[k], xyz[j], xyz[j + 1], weed):
             j += 1
-        segments.append(("line", xyz[k].tolist(), xyz[j].tolist()))
+        if np.hypot(*(xyz[j][:2] - xyz[k][:2])) > 1e-3 or not segments:
+            segments.append(("line", xyz[k].tolist(), xyz[j].tolist()))
         k = j
     return segments, elevation
 
@@ -1014,6 +1031,33 @@ def _pt3(p, northing_first):
     return f"{_fmt(y)} {_fmt(x)} {_fmt(z)}" if northing_first else f"{_fmt(x)} {_fmt(y)} {_fmt(z)}"
 
 
+def thin_profile(x, z, tolerance=1e-6):
+    """The points of a sampled line that it needs: the rest lie within ``tolerance`` of the line through those
+    kept (Douglas-Peucker on levels). A ground sampled every 0.5 m across a TIN is straight within each triangle;
+    the default keeps the written sections' quantities equal to the build's (the points dropped are on the line)."""
+    x, z = np.asarray(x, float), np.asarray(z, float)
+    n = len(x)
+    if n <= 2:
+        return x, z
+    keep = np.zeros(n, bool)
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j - i < 2:
+            continue
+        xs, zs = x[i + 1:j], z[i + 1:j]
+        span = x[j] - x[i]
+        line = z[i] + (z[j] - z[i]) * ((xs - x[i]) / span if span > 1e-12 else 0.0)
+        err = np.abs(zs - line)
+        k = int(np.argmax(err))
+        if err[k] > tolerance:
+            m = i + 1 + k
+            keep[m] = True
+            stack += [(i, m), (m, j)]
+    return x[keep], z[keep]
+
+
 def cross_sects_xml(result, ground_name="EG", top_name="Corridor Top"):
     parts = ["<CrossSects>"]
     for section in result.sections:
@@ -1028,8 +1072,9 @@ def cross_sects_xml(result, ground_name="EG", top_name="Corridor Top"):
             hi = max(p.d for p in section["top"]) + 5.0
             sel = ok & (offs >= lo) & (offs <= hi)
             if sel.sum() >= 2:
+                go, gz = thin_profile(offs[sel], zs[sel])
                 parts.append(f"<CrossSectSurf name={quoteattr(ground_name)}><PntList2D>"
-                             + " ".join(f"{_fmt(o)} {_fmt(z)}" for o, z in zip(offs[sel], zs[sel]))
+                             + " ".join(f"{_fmt(o)} {_fmt(z)}" for o, z in zip(go.tolist(), gz.tolist()))
                              + "</PntList2D></CrossSectSurf>")
         parts.append(f"<CrossSectSurf name={quoteattr(top_name)}><PntList2D>"
                      + " ".join(f"{_fmt(p.d)} {_fmt(p.z)}" for p in section["top"]) + "</PntList2D></CrossSectSurf>")
@@ -1055,7 +1100,29 @@ def _station_label(s):
     return f"{km}+{s - km * 1000:07.3f}"
 
 
+def merge_duplicate_points(xyz, faces, tolerance=1e-4):
+    """Points at the same plan position (within ``tolerance``) merged into the first of them, faces renumbered
+    and those that collapse dropped: Civil 3D ignores duplicate points with a warning for each."""
+    xyz = np.asarray(xyz, float)
+    faces = np.asarray(faces, np.int64).reshape(-1, 3)
+    if len(xyz) == 0:
+        return xyz, faces
+    keys = np.round(xyz[:, :2] / tolerance).astype(np.int64)
+    _u, first, inverse = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+    if len(first) == len(xyz):
+        return xyz, faces
+    inverse = inverse.reshape(-1)
+    order = np.sort(first)                                    # keep the points in their original order
+    new_index = np.empty(len(first), np.int64)
+    new_index[np.argsort(first)] = np.arange(len(first))
+    mapping = new_index[inverse]
+    faces = mapping[faces]
+    keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])
+    return xyz[order], faces[keep]
+
+
 def surface_xml(name, xyz, faces, northing_first, desc=""):
+    xyz, faces = merge_duplicate_points(xyz, faces)
     pts = "".join(f'<P id="{k}">{_pt3(p, northing_first)}</P>' for k, p in enumerate(xyz, 1))
     fs = "".join(f"<F>{a + 1} {b + 1} {c + 1}</F>" for a, b, c in faces)
     d = f" desc={quoteattr(desc)}" if desc else ""

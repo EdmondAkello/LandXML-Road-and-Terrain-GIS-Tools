@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Fixed (third test review)
+- Workflow panel: Reports and 3D (and Export) did nothing when clicked, here and from the Section Editor's next-step
+  button: the tools were opened under a wrong provider id, which QGIS ignores silently. They open now, with the
+  step's file filled in, and a tool that cannot open says why.
+- Section Editor: Build and Preview on map no longer freeze QGIS on long roads. A progress dialog (with Cancel) shows
+  the build; Preview, Build, Export and the next step share one build until the corridor changes. The build, the
+  LandXML writer and the corridor quantities are about twice as fast (a 63 km road, 3,190 sections: build 6.8 → 3.7 s,
+  quantities 6.0 → 1.4 s; identical results).
+- Corridor LandXML for Civil 3D: stations a hair apart (a PVI written to four decimals beside the alignment end) gave
+  feature-line parts with a 0.1 mm last segment that Civil 3D could not create ("Unable to create feature line
+  geometry"), and duplicate surface points; such stations are now one, sub-millimetre segments are not written, and
+  surfaces carry no duplicate points.
+- 3D viewer: dark patches on roads and other surfaces. Faces were lit from below wherever an exporter (or a corridor's
+  ladder triangulation) wound them the other way; they are now lit on the side the eye is on. DEM rasters are also kept
+  behind designs like other ground, and ground under a design's edge is set just below it.
+- 3D viewer: a comment made while driving through kept the orbit camera instead of the driver's view; View brings back
+  the driver's view now (and leaves the drive). A comment placed before the reviewer's name is given took the name
+  'Reviewer' for good; it now takes the name when it is typed (the name box asks for it).
+
+### Added (third test review)
+- Export 3D Scene: finished designs with nothing to fill in. With no surfaces chosen, a file with an existing ground and
+  a finished surface is shown as ground and road (datum surfaces left out). The style `road` (or `road: design`) paints
+  the road from the design: carriageway and shoulder edges from its coded feature lines station by station (ETW/EOP,
+  EPS/ESH, LANE), or from the flat formation of the surface. No feasibility road is generated over an alignment a
+  finished road surface already covers.
+- Generated structures are marked proposed (layers and callouts); a Proposed structures switch in the viewer hides
+  them all, and each callout hides with its layers. The driver's view hides feature lines and breaklines.
+
 ### Added (design review in the 3D viewer)
 - 3D viewer: a design review built into `viewer.html`. Comments pinned to the model (station, offset, level and
   surface read where you click) or to a stretch of road, with a title, category, priority and status, the view they
