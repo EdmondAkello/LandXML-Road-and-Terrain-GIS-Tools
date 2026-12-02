@@ -824,7 +824,11 @@ class SurfaceBoundaryAlgorithm(StyledAlgorithm, ProjectSettingsAlgorithm):
     def processAlgorithm(self, p, c, fb):
         path = self.parameterAsFile(p, "INPUT", c)
         surf = resolve_name(path, "surfaces", self.parameterAsString(p, "SURFACE", c), "surface") or None
-        xyz, faces, meta = read_tin(path, surf)
+        try:
+            xyz, faces, meta = read_tin(path, surf)
+        except ValueError as error:
+            raise QgsProcessingException(f"{error} A surface boundary needs a TIN surface (an alignment-only file has "
+                                         f"none).") from error
         m, out, src, tp = _transform_params(p, c, self, fb, path)
         xyz = transform_vertices(xyz, method=m, **tp)
         transformed_bounds = BoundsTracker()

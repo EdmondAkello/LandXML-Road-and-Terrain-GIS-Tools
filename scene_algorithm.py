@@ -1570,7 +1570,10 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
                            "corridor or extent chosen).")
         self._cut_synthetic(meshes, unders, budget, fb)
         if not meshes:
-            raise QgsProcessingException("Nothing to render in the area.")
+            raise QgsProcessingException(
+                "Nothing to render: the file has no TIN surface in the area, and no DEM or raster was given. Add the "
+                "ground under 'Rasters' (a DEM layer), choose the corridor's LandXML (it carries its surfaces and EG), "
+                "or turn on the synthetic corridor with a ground to run it over.")
         total = sum(len(m[4]) for m in meshes)
         if total > budget:
             fb.pushWarning(f"The scene has {total:,} triangles, above the budget of {budget:,}; the viewer may be slow. "

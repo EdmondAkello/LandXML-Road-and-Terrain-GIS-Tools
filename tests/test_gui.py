@@ -544,6 +544,7 @@ class SectionEditorTests(unittest.TestCase):
         cls.Dock = SectionEditorDock
         cls.tmp = tempfile.TemporaryDirectory()
         cls.path = curved_road(os.path.join(cls.tmp.name, "curved.xml"))
+        SectionEditorDock.AUTOSAVE_DIR = os.path.join(cls.tmp.name, "autosave")
 
     @classmethod
     def tearDownClass(cls):
@@ -551,6 +552,12 @@ class SectionEditorTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
+        import shutil
+
+        from qgis.core import QgsSettings
+
+        QgsSettings().remove("landxml_road_terrain/section_editor/files")      # no remembered choices between tests
+        shutil.rmtree(self.Dock.AUTOSAVE_DIR, ignore_errors=True)
         self.dock = self.Dock(None)
         self.dock.standard_combo.setCurrentIndex(self.dock.standard_combo.findData("kenya_rdm13_2025_sections"))
         self.dock.template_combo.setCurrentText("R5 single carriageway")
@@ -561,6 +568,140 @@ class SectionEditorTests(unittest.TestCase):
     def tearDown(self):
         self.dock.cleanup()
         self.dock.deleteLater()
+
+    def _element(self, side, kind):
+        items = self.dock._side_items(self.dock.project, side)
+        return next((e for e in items if e["type"] == kind), None)
+
+    def test_enter_in_a_property_box_does_not_rebuild_it_under_the_key_press(self):
+        """QGIS crashed (access violation in QAbstractSpinBox::keyPressEvent) when Enter in the width box rebuilt the
+        form inside the spin box's own signal. The edit is now applied after the key press, without a rebuild."""
+        from qgis.PyQt.QtCore import Qt
+        from qgis.PyQt.QtTest import QTest
+        from qgis.PyQt.QtWidgets import QApplication, QDoubleSpinBox
+
+        dock = self.dock
+        dock.side_combo.setCurrentIndex(0)
+        row = next(k for k, e in enumerate(dock._items()) if e["type"] == "shoulder")
+        dock.element_list.setCurrentRow(row)
+        boxes = dock.props_holder.findChildren(QDoubleSpinBox)
+        width = next(b for b in boxes if " m" in b.suffix())
+        width.selectAll()
+        QTest.keyClicks(width, "2.75")
+        QTest.keyClick(width, Qt.Key.Key_Return)
+        self.assertEqual(width.value(), 2.75)                 # the box is still alive after its own event
+        for _ in range(3):
+            QApplication.processEvents()
+        self.assertEqual(dock._items()[row]["width"], 2.75)
+        self.assertIn(width, dock.props_holder.findChildren(QDoubleSpinBox))   # not rebuilt: focus and box kept
+
+    def test_one_side_changes_split_a_mirrored_assembly(self):
+        dock = self.dock
+        a = dock._assembly()
+        a["left"] = "mirror"
+        sidewalk = dock.add_element_at("right", self._element("right", "shoulder")["id"], "sidewalk", both=True)
+        self.assertIsNotNone(sidewalk)
+        self.assertIsNotNone(self._element("left", "sidewalk"))          # mirrored: on both sides
+        dock.remove_element_at("right", self._element("right", "sidewalk")["id"])
+        self.assertIsNone(self._element("right", "sidewalk"))
+        self.assertIsNotNone(self._element("left", "sidewalk"))          # the left keeps its footway
+        self.assertIsInstance(dock._assembly()["left"], list)
+        self.assertIn("right side only", dock.status.text())
+        dock.copy_to_other_side("left", self._element("left", "sidewalk")["id"])
+        self.assertIsNotNone(self._element("right", "sidewalk"))
+        dock.remove_element_at("left", self._element("left", "sidewalk")["id"], both=True)
+        self.assertIsNone(self._element("right", "sidewalk"))
+        self.assertIsNone(self._element("left", "sidewalk"))
+        lane = self._element("right", "lane")["id"]
+        position = dock.move_element_at("right", lane, 1)
+        self.assertEqual(dock._side_items(dock.project, "right")[position]["id"], lane)
+        dock.undo()
+        self.assertEqual(dock._side_items(dock.project, "right")[0]["type"], "lane")
+
+    def test_click_menu_and_parameter_window_on_the_section(self):
+        from qgis.PyQt.QtCore import QPoint, QPointF, Qt
+        from qgis.PyQt.QtTest import QTest
+        from qgis.PyQt.QtWidgets import QApplication, QDoubleSpinBox
+
+        dock, chart = self.dock, self.dock.chart
+        chart.resize(900, 500)
+        chart.fit()
+        (side, eid), (a, b, _label) = next(((k, v) for k, v in chart.element_spans.items() if k[0] == "right"))
+        point = chart.to_px((a.d + b.d) / 2, (a.z + b.z) / 2 + 0.0)
+        target = QPoint(round(point.x()), round(point.y()))
+        menus, edits = [], []
+        chart.elementMenuRequested.disconnect(dock.element_menu)
+        chart.elementEditRequested.disconnect(dock.edit_element_dialog)
+        chart.elementMenuRequested.connect(lambda *args: menus.append(args[:2]))
+        chart.elementEditRequested.connect(lambda *args: edits.append(args))
+        QTest.mousePress(chart, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, target)
+        QTest.mouseDClick(chart, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, target)
+        self.assertTrue(menus and edits)
+        side, eid = edits[-1]
+        dialog = dock.edit_element_dialog(side, eid)
+        try:
+            box = next(b for b in dialog.findChildren(QDoubleSpinBox) if " m" in b.suffix())
+            box.setValue(box.value() + 0.25)
+            box.editingFinished.emit()
+            for _ in range(3):
+                QApplication.processEvents()
+            element = next(e for e in dock._side_items(dock.project, side) if e["id"] == eid)
+            self.assertAlmostEqual(element["width"], box.value())
+        finally:
+            dialog.close()
+        del QPointF
+
+    def test_the_file_reopens_with_its_choices_and_the_corridor_is_kept(self):
+        """After a crash: the axis order and ground come back with the file, and the autosaved corridor is offered."""
+        from osgeo import gdal, osr
+
+        dem = os.path.join(self.tmp.name, "ground.tif")
+        ds = gdal.GetDriverByName("GTiff").Create(dem, 120, 120, 1, gdal.GDT_Float32)
+        ds.SetGeoTransform((499800.0, 10.0, 0.0, 9901000.0, 0.0, -10.0))        # around the synthetic road
+        srs = osr.SpatialReference()
+        srs.ImportFromEPSG(32637)
+        ds.SetProjection(srs.ExportToWkt())
+        ds.GetRasterBand(1).Fill(1498.0)
+        ds = None
+        dock = self.dock
+        dock.project["ground"] = {"type": "dem", "path": dem, "crs": None, "name": "My DEM"}
+        dock._remember_file(self.path, dock.project["ground"])
+        dock._set_element_at("right", self._element("right", "lane")["id"], "width", 3.4)
+        dock._autosave()
+
+        again = self.Dock(None)
+        try:
+            again.set_file(self.path)
+            self.assertEqual(again.axis_combo.currentIndex(), 1)                       # remembered, not guessed
+            self.assertIn("My DEM", again.ground_combo.currentText())                  # the DEM, without its layer
+            self.assertEqual(again._ground_spec()["path"], dem)
+            again.standard_combo.setCurrentIndex(again.standard_combo.findData("kenya_rdm13_2025_sections"))
+            again.template_combo.setCurrentText("R5 single carriageway")
+            again.load_context()
+            self.assertIsNotNone(again.context)
+            self.assertFalse(again.restore_bar.isHidden())
+            self.assertTrue(again.restore_autosave())
+            lane = next(e for e in again._side_items(again.project, "right") if e["type"] == "lane")
+            self.assertEqual(lane["width"], 3.4)
+            self.assertEqual(again.project["ground"]["path"], dem)                     # today's ground kept
+            again.undo()
+            lane = next(e for e in again._side_items(again.project, "right") if e["type"] == "lane")
+            self.assertNotEqual(lane["width"], 3.4)                                     # undo: back to the template
+        finally:
+            again.cleanup()
+            again.deleteLater()
+
+    def test_from_the_profile_viewer_the_corridor_loads_straight_away(self):
+        self.dock._remember_file(self.path, {"type": "none"})
+        fresh = self.Dock(None)
+        try:
+            alignment = self.dock.alignment_combo.currentText()
+            fresh.open_design(self.path, alignment, self.dock.profile_combo.currentText())
+            self.assertIsNotNone(fresh.context)                                        # no Load press needed
+            self.assertIsNotNone(fresh.section)
+        finally:
+            fresh.cleanup()
+            fresh.deleteLater()
 
     def test_open_design_from_the_profile_viewer(self):
         """'Sections and corridor →' in the Profile Viewer: the project takes the profile, or the file is opened."""
@@ -632,6 +773,9 @@ class SectionEditorTests(unittest.TestCase):
         dock.deleteLater()
 
     def test_axis_order_must_be_chosen(self):
+        from qgis.core import QgsSettings
+
+        QgsSettings().remove("landxml_road_terrain/section_editor/files")    # a file never opened before
         dock = self.Dock(None)
         dock.set_file(self.path)
         dock.load_context()
