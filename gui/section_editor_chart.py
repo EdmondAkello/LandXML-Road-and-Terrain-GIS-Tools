@@ -35,6 +35,8 @@ class SectionEditorChart(QWidget):
     widthDragged = pyqtSignal(str, str, float)       # side, element id, new width
     fallDragged = pyqtSignal(str, str, float)        # side, element id, new crossfall %
     dragFinished = pyqtSignal()
+    elementMenuRequested = pyqtSignal(str, str, object)   # side, element id, global position: right-click
+    elementEditRequested = pyqtSignal(str, str)           # side, element id: double-click
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -296,9 +298,19 @@ class SectionEditorChart(QWidget):
         return best[1] if best else None
 
     def mousePressEvent(self, event):
-        if not self.section or event.button() != Qt.MouseButton.LeftButton:
+        if not self.section:
             return
         pos = _event_point(event)
+        if event.button() == Qt.MouseButton.RightButton:
+            span = self._span_at(pos)
+            if span is not None:
+                self.selected = span
+                self.update()
+                point = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+                self.elementMenuRequested.emit(span[0], span[1], point)
+            return
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
         if self.selected in self.element_spans:
             a, b, _label = self.element_spans[self.selected]
             outer = self.to_px(b.d, b.z)
@@ -336,6 +348,17 @@ class SectionEditorChart(QWidget):
             return
         if not self.section or self.view is None:
             return                                          # nothing loaded: no hover read-out
+        handle = False
+        if self.selected in self.element_spans:
+            a, b, _label = self.element_spans[self.selected]
+            for q in (self.to_px(b.d, b.z), self.to_px((a.d + b.d) / 2, (a.z + b.z) / 2)):
+                handle = handle or math.hypot(q.x() - pos.x(), q.y() - pos.y()) <= 7
+        if handle:
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+        elif self._span_at(pos) is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
         point = self._nearest_point(pos)
         d, z = self.to_world(pos)
         self._hover = (f"{point.code or 'point'}  offset {point.d:.3f}  level {point.z:.3f}" if point is not None
@@ -357,7 +380,11 @@ class SectionEditorChart(QWidget):
         self.view = (d + (x0 - d) * factor, d + (x1 - d) * factor, z + (z0 - z) * factor, z + (z1 - z) * factor)
         self.update()
 
-    def mouseDoubleClickEvent(self, _event):
+    def mouseDoubleClickEvent(self, event):
+        span = self._span_at(_event_point(event)) if self.section else None
+        if span is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.elementEditRequested.emit(*span)           # double-click an element: its parameters
+            return
         self.fit()
 
 

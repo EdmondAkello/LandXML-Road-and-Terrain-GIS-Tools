@@ -175,7 +175,7 @@ class BuildCorridorAlgorithm(ProjectSettingsAlgorithm):
         out = self.parameterAsFileOutput(p, "OUTPUT", c)
         if os.path.abspath(out) == os.path.abspath(project["landxml"]):
             raise QgsProcessingException("The source LandXML is never overwritten; choose a new output file.")
-        cb.write_corridor_landxml(result, out)
+        cb.write_corridor_landxml(result, out, (project.get("ground") or {}).get("type", "none") != "none")
         q = cq.quantities(result)
         items_path = self.parameterAsFile(p, "ITEMS", c)
         items = cq.read_items(items_path) if items_path else None

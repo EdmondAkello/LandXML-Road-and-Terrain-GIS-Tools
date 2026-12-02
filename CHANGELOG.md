@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Fixed (second test review)
+- Section Editor: QGIS crashed (access violation in a spin box) when Enter was pressed in an element's width or any
+  property box: the form was rebuilt inside the box's own key press. Edits now apply after the event and the form is
+  not rebuilt when only a value changed (the same for features, regions and build-ups).
+- Section Editor: removing an element on one side of a mirrored assembly removed it on both; one-side removes, inserts
+  and moves now give the left its own copy first (the message says so). Remove from both sides is in the menu.
+- Section Editor: the corridor is kept automatically and offered back (Restore) when the file and alignment are opened
+  again, after a crash or a restart; the axis order, design CRS and ground used with each file are remembered (the DEM
+  or surface file is offered even when its layer is not loaded).
+- Profile Viewer → Section Editor: Sections and corridor → loads the section straight away (no Load press) when the
+  axis order is known and the ground needs no file dialog.
+- Section Editor Build and Build Corridor from Section Project write the existing ground (EG, over the footprint) into
+  the corridor LandXML, so the surface cut/fill, sections, review and 3D tools find it.
+- Plan Editor: the ground profile from a DEM in another CRS is sampled with a transformation even without a map canvas
+  (it was silently left out); the levels' unit is chosen and declared (elevationUnit), and the design speed is written
+  as a Civil 3D SpeedStation, so the design review and the 3D tools take the file without asking. The empty Ground
+  choice is named ("No ground profile").
+- Surface Boundary reports a missing TIN as a Processing error, not a Python traceback; the 3D scene says what to add
+  when a file has nothing to render.
+
+### Added (second test review)
+- Section Editor: right-click an element on the section for its menu (edit parameters, insert after it on this side or
+  both, move outwards or inwards, copy to the other side, remove from this side or both); double-click for a parameter
+  window that stays open; the cursor shows what a click does.
+
 ### Added (profile and plan editing, from the test review)
 - Profile Viewer, Design tab: **Optimised design…** fits a first profile to the ground: PVIs within a fit tolerance
   and a least spacing, grades within the limit (each correction shared by the two ends of a tangent), narrow dips

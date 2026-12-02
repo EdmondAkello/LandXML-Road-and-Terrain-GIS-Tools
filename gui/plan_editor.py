@@ -15,6 +15,7 @@ import os
 from qgis.core import (
     Qgis,
     QgsCoordinateReferenceSystem,
+    QgsCoordinateTransform,
     QgsFeature,
     QgsField,
     QgsGeometry,
@@ -258,11 +259,22 @@ class PlanEditorDock(QgsDockWidget):
         self.dem = QgsMapLayerComboBox()
         self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer if hasattr(QgsMapLayerProxyModel, "Filter")
                             else QgsMapLayerProxyModel.RasterLayer)
-        self.dem.setAllowEmptyLayer(True)
+        try:
+            self.dem.setAllowEmptyLayer(True, "No ground profile")    # the empty choice, named (not a blank row)
+        except TypeError:
+            self.dem.setAllowEmptyLayer(True)
         self.dem.setToolTip("Optional: a DEM sampled into a ground profile, so the Profile Viewer Design tab can start "
                             "from it")
+        self.vunit = QComboBox()
+        for text, unit in (("levels in metres", "meter"), ("levels in feet", "foot"),
+                           ("levels in US survey feet", "USSurveyFoot")):
+            self.vunit.addItem(text, unit)
+        self.vunit.setToolTip("The unit of the ground DEM's values (and the levels written): declared in the saved "
+                              "LandXML so the other tools need not ask. A DEM does not record it: choose it.")
+        index = self.vunit.findData(QgsSettings().value(f"{SETTINGS}/vertical_unit", "meter"))
+        self.vunit.setCurrentIndex(max(index, 0))
         for w in (self.criteria_combo, self.speed, self.emax, self.radius, self.crs_widget, self.axis, QLabel("Ground"),
-                  self.dem):
+                  self.dem, self.vunit):
             row.addWidget(w)
         v.addLayout(row)
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -871,13 +883,18 @@ class PlanEditorDock(QgsDockWidget):
             provider = layer.dataProvider()
             pts = d.alignment.points(10.0)
             ground = []
+            to_layer = None                      # design CRS → the DEM's CRS (with or without a map canvas)
+            if layer.crs().isValid() and layer.crs() != crs:
+                to_layer = QgsCoordinateTransform(crs, layer.crs(), QgsProject.instance())
             for x, y, s in pts:
-                value, ok = provider.sample(self.transformer.to_layer(x, y, layer.crs()) if self.transformer
-                                            else QgsPointXY(x, y), 1)
+                point = to_layer.transform(QgsPointXY(x, y)) if to_layer is not None else QgsPointXY(x, y)
+                value, ok = provider.sample(point, 1)
                 if ok and value is not None and math.isfinite(value):
                     ground.append((s, float(value)))
             if len(ground) >= 2:
                 profiles.append(GroundProfile(f"{d.name} ground ({layer.name()})", ground))
+            else:
+                self.status.setText(f"The DEM '{layer.name()}' does not cover the alignment: no ground profile written.")
         if getattr(d, "levels", None) and len(d.levels) == len(d.pis):
             from ..landxml.plan_design import profile_from_points
 
@@ -885,8 +902,17 @@ class PlanEditorDock(QgsDockWidget):
                 profiles.insert(0, profile_from_points(d.alignment, d.levels, 0.0, f"{d.name} FRL"))
             except ValueError as error:
                 self.status.setText(f"Design profile from the feature line not written: {error}")
+        d.alignment.design_speed = self.speed.value() or None       # the design speed the plan was checked at
+        vertical = self.vunit.currentData() if profiles else None
+        from ..landxml.writer import UNITS as WRITER_UNITS
+
+        if vertical and WRITER_UNITS.get(vertical, ("",))[0] != WRITER_UNITS[unit][0]:
+            self.status.setText(f"The levels are in {self.vunit.currentText()[10:]} but the design CRS is in {unit}: choose "
+                                f"matching units.")
+            return None
+        QgsSettings().setValue(f"{SETTINGS}/vertical_unit", self.vunit.currentData())
         write_landxml(path, [(d.alignment, profiles)], linear_unit=unit, epsg=epsg,
-                      northing_first=self.axis.currentIndex() == 1)
+                      northing_first=self.axis.currentIndex() == 1, vertical_unit=vertical)
         self.saved_path = path
         self.saved_state = d.state()
         self.status.setText(f"Saved {path}")
