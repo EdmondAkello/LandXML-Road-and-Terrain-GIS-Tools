@@ -82,7 +82,7 @@ class QgisProcessingTests(unittest.TestCase):
         }
 
     def test_provider_registers_all_algorithms(self):
-        self.assertEqual(len(self.algorithms), 36)
+        self.assertEqual(len(self.algorithms), 38)
         self.assertIn("inspect_landxml", self.algorithms)
 
     def test_every_tool_opens_its_section_of_the_bundled_guide(self):
@@ -294,6 +294,48 @@ class QgisProcessingTests(unittest.TestCase):
         for name in ("landxml_section_project", "landxml_build_corridor", "landxml_export_roads",
                      "landxml_export_design_stage", "landxml_export_dxf"):
             self.assertEqual(self.algorithms[name].groupId(), "corridor_design")
+
+    def test_review_comments_load_merge_and_answer(self):
+        from tests.test_review_comments import comment, page
+
+        with tempfile.TemporaryDirectory() as directory:
+            stretch = {"path": "Road", "from": 100.0, "to": 300.0, "points": [[500100, 9900200, 1500], [500300, 9900220, 1502]]}
+            one = page(directory, {"version": 1, "comments": [comment("a", "Raise the sag", "2026-12-01T10:00:00Z")]}, "one.html")
+            two = page(directory, {"version": 1, "comments": [
+                comment("a", "Raise the sag", "2026-12-01T10:00:00Z"),
+                comment("b", "Climbing lane", "2026-12-02T10:00:00Z", author="B", range=stretch)]}, "two.html")
+            load = self.algorithms["landxml_load_review"]
+            done = load.processAlgorithm({"INPUT": [one, two], "OUTPUT": "memory:", "STRETCHES": "memory:",
+                                          "REGISTER": os.path.join(directory, "register.csv"),
+                                          "MERGED": os.path.join(directory, "merged.html")}, self.context, self.feedback)
+            self.assertEqual((done["COMMENTS"], done["OPEN"], done["FILES"]), (2, 2, 2))
+            points = self.context.getMapLayer(done["OUTPUT"])
+            self.assertEqual(points.crs().authid(), "EPSG:32737")                       # the scene's, from the page
+            feats = {f["title"]: f for f in points.getFeatures()}
+            self.assertAlmostEqual(feats["Raise the sag"].geometry().constGet().z(), 1503.2)
+            self.assertEqual(feats["Climbing lane"]["source"], "two.html")
+            lines = self.context.getMapLayer(done["STRETCHES"])
+            self.assertEqual(lines.featureCount(), 1)
+            self.assertIn("Climbing lane", Path(done["REGISTER"]).read_text(encoding="utf-8-sig"))
+            # the designer answers in the attribute table, then writes a new copy
+            points.startEditing()
+            target = feats["Raise the sag"]
+            points.changeAttributeValue(target.id(), points.fields().indexOf("reply"), "Raised 1.2 m in Rev B")
+            points.changeAttributeValue(target.id(), points.fields().indexOf("new_status"), "answered")
+            points.commitChanges()
+            answer = self.algorithms["landxml_answer_review"]
+            with self.assertRaises(QgsProcessingException):
+                answer.processAlgorithm({"PAGE": done["MERGED"], "COMMENTS": points, "AUTHOR": "Designer",
+                                         "OUTPUT": done["MERGED"]}, self.context, self.feedback)
+            out = os.path.join(directory, "answered.html")
+            result = answer.processAlgorithm({"PAGE": done["MERGED"], "COMMENTS": points, "AUTHOR": "Designer",
+                                              "OUTPUT": out}, self.context, self.feedback)
+            self.assertEqual(result["ANSWERED"], 1)
+            from landxml_plugin.landxml import review_comments as rc
+            answered = {c["id"]: c for c in rc.read_review(out)["comments"]}
+            self.assertEqual(answered["a"]["status"], "Answered")
+            self.assertEqual(answered["a"]["thread"][-1]["text"], "Raised 1.2 m in Rev B")
+            self.assertEqual(answered["b"]["status"], "Open")
 
     def test_coordinate_selectors_explain_landxml_axis_order(self):
         checked = []

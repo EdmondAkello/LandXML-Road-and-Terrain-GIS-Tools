@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added (design review in the 3D viewer)
+- 3D viewer: a design review built into `viewer.html`. Comments pinned to the model (station, offset, level and
+  surface read where you click) or to a stretch of road, with a title, category, priority and status, the view they
+  were made in, and an optional sketch drawn over the frozen view (pen, arrow, box, text). Replies build a signed,
+  dated thread and can change the status. The list filters, searches and sorts; undo and redo cover every change.
+- Comments are kept in the browser as they are typed; **Save reviewed copy** downloads the page with them inside, to
+  send back. **Merge…** brings in other reviewers' copies (matched by comment id: the newer version wins, replies are
+  united). Review report (printable), CSV register and JSON export.
+- 3D viewer navigation: the wheel zooms towards the cursor, double-click sets the orbit point, Ctrl/middle-drag moves
+  up and down, the view tilts below the ground, W A S D / Q E fly, and saved views fly smoothly. A section cut across
+  the road at any station (stepped with `[` and `]`), and a two-point measure (distance, height, grade, stations).
+- Viewer look: the report palette (navy, indigo, teal, amber on lavender), panel sections that fold (remembered), a
+  compact icon bar on phones.
+- Processing (6. Design review): **Load Review Comments (3D Viewer)** reads and merges reviewed copies into 3D points,
+  stretch lines, a CSV register and an optional merged page; **Answer Review Comments (3D Viewer)** writes the replies
+  and status changes typed in the layer's attribute table back into a new copy of the page.
 ### Fixed (second test review)
 - Section Editor: QGIS crashed (access violation in a spin box) when Enter was pressed in an element's width or any
   property box: the form was rebuilt inside the box's own key press. Edits now apply after the event and the form is
