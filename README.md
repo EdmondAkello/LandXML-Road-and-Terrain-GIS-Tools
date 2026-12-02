@@ -1,6 +1,6 @@
 # LandXML Road & Terrain GIS Tools
 
-![A synthetic road in the plugin's offline 3D viewer: cut and fill, a stream, vegetation](docs/readme/cover.jpg)
+![A synthetic road in the plugin's offline 3D viewer: the road on its cut and fill, over vegetated terrain](docs/readme/cover.jpg)
 
 [![QGIS plugin](https://img.shields.io/badge/QGIS%20plugin-LandXML%20Road%20%26%20Terrain-589632?logo=qgis)](https://plugins.qgis.org/plugins/landxml_tin_to_geotiff/)
 [![tests](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools/actions/workflows/tests.yml/badge.svg)](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools/actions/workflows/tests.yml)
