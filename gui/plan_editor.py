@@ -257,8 +257,7 @@ class PlanEditorDock(QgsDockWidget):
                                    "design is drawn over it with a transformation.")
         self.crs_widget.crsChanged.connect(self._crs_chosen)
         self.dem = QgsMapLayerComboBox()
-        self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer if hasattr(QgsMapLayerProxyModel, "Filter")
-                            else QgsMapLayerProxyModel.RasterLayer)
+        self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)   # the scoped enum exists from QGIS 3.44, the minimum
         try:
             self.dem.setAllowEmptyLayer(True, "No ground profile")    # the empty choice, named (not a blank row)
         except TypeError:

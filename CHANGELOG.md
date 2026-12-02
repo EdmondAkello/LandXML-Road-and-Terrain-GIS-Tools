@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- Plan Editor and Grading Editor: the DEM pickers use only the scoped layer-filter enum (the plugins.qgis.org Qt6 check
+  flagged the Qt5 fallback, which QGIS 3.44 and later never used).
+
 ## 1.12.0 — 2026-12-03
 
 ### Fixed (third test review)
