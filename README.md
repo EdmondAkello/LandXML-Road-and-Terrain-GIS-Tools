@@ -383,7 +383,7 @@ Only synthetic LandXML fixtures are committed. Private project exports should re
 
 ## History and license
 
-See [CHANGELOG.md](CHANGELOG.md) and [HISTORY.md](HISTORY.md). Original work and attribution: [EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools). GPL-2.0-or-later; see [LICENSE](LICENSE).
+See [CHANGELOG.md](CHANGELOG.md) and [HISTORY.md](HISTORY.md). Original work and attribution: [EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools](https://github.com/EdmondAkello/LandXML-Road-and-Terrain-GIS-Tools). Copyright (C) 2026 Edmond Akello. GPL-2.0-or-later (version 2 or, at your option, any later version); see [LICENSE](LICENSE).
 
 ## Citation
 

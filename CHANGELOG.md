@@ -9,6 +9,9 @@
 ### Documentation
 - README: a cover image, badges, install, and a picture overview of roads, site grading and 3D scenes with design
   review (images from the synthetic demonstration road and site).
+- `LICENSE` holds the full text of the GNU General Public License version 2, so that GitHub and other services recognise
+  it. The licence is unchanged: version 2 or any later version.
+- The PDF guides of 1.9.2, 1.10.0 and 1.11.0 are no longer kept beside the current one; each stays in its release tag.
 
 ## 1.12.0 — 2026-12-03
 
