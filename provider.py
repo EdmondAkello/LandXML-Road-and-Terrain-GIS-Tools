@@ -28,6 +28,7 @@ from .inspect_algorithm import InspectLandXMLAlgorithm
 from .scene_algorithm import Scene3DAlgorithm
 from .site_tools_algorithm import EdgeAnalysisAlgorithm, ExportSceneAlgorithm, GradingReportAlgorithm, SurfaceStyleAlgorithm
 from .prepare_algorithm import PrepareLandXMLAlgorithm
+from .combine_algorithm import CombineLandXMLAlgorithm
 from .sections_algorithm import CrossSectionSheetsAlgorithm
 from .design_report_algorithm import DesignReportAlgorithm
 from .setting_out_algorithm import SettingOutAlgorithm
@@ -67,6 +68,7 @@ class LandXMLTinToGeoTIFFProvider(QgsProcessingProvider):
     def loadAlgorithms(self):
         self.addAlgorithm(InspectLandXMLAlgorithm())
         self.addAlgorithm(PrepareLandXMLAlgorithm())
+        self.addAlgorithm(CombineLandXMLAlgorithm())
         self.addAlgorithm(LandXMLTinToGeoTIFFAlgorithm())
         self.addAlgorithm(LandXMLAlignmentsAlgorithm())
         self.addAlgorithm(ProfileAlgorithm())
