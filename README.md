@@ -88,11 +88,21 @@ Complete LandXML files can still go straight into the existing tools. Preparatio
 
 Sampling interpolates the original visible TIN triangles, retaining triangle-edge crossings and skipping hidden faces. Profile gaps remain separate parts. A section with disconnected coverage is omitted for that terrain; continuous sections are clipped to terrain edges and logged. Missing section stations interrupt earthworks volume integration. Cross-section quantities still use sampled average end areas: inspect coverage warnings and exclude unsampled gaps between stations before relying on quantities. These are terrain-derived sections, not reconstructed corridor templates, pavement layers or design PVIs. Generated XML includes provenance and profile-part grouping metadata; other software may display disconnected profile parts as separate profiles.
 
+### Combining files of one project
+
+**Combine LandXML Files** joins two or more LandXML files into one: lots end to end, a main road and its side roads, a road and its drainage, survey batches, or one design split over several exports.
+
+1. Choose the **base file** (its header and names are kept) and the files to add. The files must share one reference frame: units, coordinate system, datums and axis order are compared first, and any disagreement stops the run. Nothing is converted, moved or swapped.
+2. Run with **Check only** to see the report. Identical objects are kept once; objects that differ under one name are listed as conflicts.
+3. When there are conflicts, write a choice for each into the decisions file (JSON) and run again with it. An object kept beside another of the same name is tagged with its file (`CL1 [Lot 2]`) and the references to it follow.
+
+Surfaces are never merged, alignments are never joined end to end and cross-sections of two files are never mixed; the report gives the level difference where surfaces overlap and the gap, bearing and station differences where alignments meet. Every object of every file has a line in the objects table.
+
 ## Processing tools
 
 | Group | Tools |
 | --- | --- |
-| 1. Inspect and prepare | Inspect LandXML; Prepare LandXML from Geometry and Terrains |
+| 1. Inspect and prepare | Inspect LandXML; Prepare LandXML from Geometry and Terrains; Combine LandXML Files |
 | 2. Road design extraction | Labeled vertical profile graph, optional map profile overlay and VPC/VPI/VPT controls with vertical exaggeration; 3D centerlines; cross sections and optional points; station points; Complete Road Design to GeoPackage |
 | 2. Road design extraction | Horizontal alignments |
 | 3. Terrain conversion | TIN to GeoTIFF |

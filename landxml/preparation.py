@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import hashlib
-import io
 import math
 import os
-import re
 import tempfile
 import xml.etree.ElementTree as ET  # nosec B405 - builds nodes; parsing uses hardened safe_xml
 
 import numpy as np
 from qgis.core import QgsCoordinateReferenceSystem
 
-from .. import safe_xml
-from . import tin_stream
+from . import tin_stream  # noqa: F401 - tests patch it through this module
 from ..core import crop_tin, read_tin
 from .catalog import match_name
 from .common import child, descendants, local_name
@@ -25,115 +21,7 @@ from .longsection import read_alignment_profiles
 from .parser import load_document
 from .stationing import StationedPolyline
 from .tin_sampling import TinSampler, regular_stations, sample_profile
-
-MARKER = "LandXMLTools.Prepare"
-UNITS = {"meter": "meter", "metre": "meter", "foot": "foot", "internationalfoot": "foot", "ussurveyfoot": "usSurveyFoot"}
-
-
-SOURCE_ATTRIBUTE = "landxmltools_source"
-_SPLICE = re.compile(rb"@@LANDXMLTOOLS-SPLICE-(\d+)@@")
-_ENCODING = re.compile(rb"""encoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
-_PREFIXED = re.compile(rb"<\s*[A-Za-z_][\w.-]*:")
-
-
-def _builder():
-    return ET.TreeBuilder(insert_comments=True, insert_pis=True)
-
-
-def read_tree(path):
-    """The file as a tree for rewriting. TIN ``Pnts``/``Faces``/``Contours`` contents are left in
-    the file (the elements carry their byte span), so a multi-gigabyte survey costs no memory;
-    ``_write_tree`` copies those bytes back unchanged. Files where that is not safe (UTF-16,
-    a non-UTF-8 declared encoding, or prefixed elements inside the blocks) are parsed whole."""
-    with open(path, "rb") as probe:
-        head = probe.read(512)
-    declared = _ENCODING.search(head.split(b"?>", 1)[0]) if head.lstrip().startswith(b"<?xml") else None
-    encoding = declared.group(1).decode("ascii").lower().replace("_", "-") if declared else "utf-8"
-    reader = tin_stream.open_skeleton(path) if encoding in ("utf-8", "utf8", "us-ascii", "ascii") else None
-    if reader is None:
-        return safe_xml.parse(path, builder=_builder()).getroot()
-    try:
-        root = safe_xml.parse(reader, builder=_builder()).getroot()
-    finally:
-        reader.close()
-    spans = [node for node in root.iter() if isinstance(node.tag, str) and tin_stream.SPAN_ATTRIBUTE in node.attrib]
-    with open(path, "rb") as stream:
-        for node in spans:
-            start, _end = tin_stream.span_of(node)
-            stream.seek(start)
-            if _PREFIXED.search(stream.read(4096)):
-                return safe_xml.parse(path, builder=_builder()).getroot()
-            node.set(SOURCE_ATTRIBUTE, path)
-    return root
-
-
-def _write_tree(root, stream):
-    """Serialize ``root`` to the binary ``stream``, copying elided TIN blocks from their source files."""
-    splices = []
-    for node in root.iter():
-        if not isinstance(node.tag, str):
-            continue
-        span = node.attrib.pop(tin_stream.SPAN_ATTRIBUTE, None)
-        source = node.attrib.pop(SOURCE_ATTRIBUTE, None)
-        if span and source:
-            start, end = (int(value) for value in span.split(":"))
-            node.text = f"@@LANDXMLTOOLS-SPLICE-{len(splices)}@@"
-            splices.append((source, start, end))
-    if not splices:
-        ET.ElementTree(root).write(stream, encoding="utf-8", xml_declaration=True)
-        return
-    buffer = io.BytesIO()
-    ET.ElementTree(root).write(buffer, encoding="utf-8", xml_declaration=True)
-    data = buffer.getvalue()
-    pieces = _SPLICE.split(data)
-    if len(pieces) != 2 * len(splices) + 1:
-        raise ValueError("Could not write the prepared file: a TIN block marker is ambiguous.")
-    handles = {}
-    try:
-        for k, piece in enumerate(pieces):
-            if k % 2 == 0:
-                stream.write(piece)
-                continue
-            source, start, end = splices[int(piece)]
-            if source not in handles:
-                handles[source] = open(source, "rb")
-            handle = handles[source]
-            handle.seek(start)
-            remaining = end - start
-            while remaining:
-                chunk = handle.read(min(remaining, 8 << 20))
-                if not chunk:
-                    raise ValueError(f"'{os.path.basename(source)}' changed while it was being prepared.")
-                stream.write(chunk)
-                remaining -= len(chunk)
-    finally:
-        for handle in handles.values():
-            handle.close()
-
-
-def metadata(node):
-    for feature in node:
-        if local_name(feature.tag) == "Feature" and feature.get("name") == MARKER:
-            return {item.get("label"): item.get("value") for item in feature if local_name(item.tag) == "Property"}
-    return {}
-
-
-def add_node(parent, tag, attributes=None, text=None):
-    namespace = parent.tag.split("}")[0] + "}" if parent.tag.startswith("{") else ""
-    node = ET.SubElement(parent, namespace + tag, attributes or {})
-    node.text = text
-    if tag != "Feature":
-        first_feature = next((i for i, item in enumerate(parent) if local_name(item.tag) == "Feature"), None)
-        if first_feature is not None:
-            parent.remove(node)
-            parent.insert(first_feature, node)
-    return node
-
-
-def mark(node, **values):
-    feature = add_node(node, "Feature", {"name": MARKER})
-    for key, value in values.items():
-        add_node(feature, "Property", {"label": key, "value": str(value)})
+from .xml_io import UNITS, add_node, adopt_namespace, mark, metadata, read_tree, tin_digest, write_tree, write_units
 
 
 def _coordinate_metadata(root):
@@ -179,25 +67,6 @@ def validate_metadata(documents, horizontal, vertical, confirmed):
     return horizontal, vertical
 
 
-def _write_units(root, horizontal, vertical):
-    units = child(root, "Units")
-    if units is None:
-        units = add_node(root, "Units")
-        root.remove(units)
-        root.insert(0, units)
-    declaration = next((node for node in units if local_name(node.tag) in ("Metric", "Imperial")), None)
-    if declaration is None:
-        metric = horizontal == "meter"
-        declaration = add_node(units, "Metric" if metric else "Imperial", {
-            "areaUnit": "squareMeter" if metric else "squareFoot",
-            "volumeUnit": "cubicMeter" if metric else "cubicFeet",
-        })
-    if not declaration.get("linearUnit"):
-        declaration.set("linearUnit", horizontal)
-    if not declaration.get("verticalLinearUnit"):
-        declaration.set("verticalLinearUnit", vertical)
-
-
 def _pairs(points):
     return " ".join(f"{distance:.17g} {elevation:.17g}" for distance, elevation in points)
 
@@ -229,7 +98,7 @@ def prepare_landxml(path, output, terrains, alignment, profile_interval, section
     doc = docs[os.path.realpath(path)]
     horizontal, vertical = validate_metadata(list(docs.values()), horizontal, vertical, confirmed)
     root = read_tree(path)
-    _write_units(root, horizontal, vertical)
+    write_units(root, horizontal, vertical)
     records, unsupported = read_alignments(path, min(profile_interval, 2.0), cancel=feedback.isCanceled)
     for message in unsupported:
         feedback.pushWarning(f"Unsupported alignment skipped: {message}")
@@ -259,10 +128,7 @@ def prepare_landxml(path, output, terrains, alignment, profile_interval, section
             raise ValueError(f"Select the {role} surface; available surfaces: {', '.join(candidates) or 'none'}.")
         name = match_name(candidates, requested, f"{role} surface") if requested else candidates[0]
         vertices, faces, info = read_tin(source, name, cancel=feedback.isCanceled)
-        digestor = hashlib.sha256()
-        digestor.update(vertices)
-        digestor.update(faces)
-        digest = digestor.hexdigest()
+        digest = tin_digest(vertices, faces)
         same_file = os.path.samefile(source, path)
         target_name = name if same_file else ("Prepared Existing Ground" if role == "existing" else "Prepared Proposed Terrain")
         collisions = [node for node in primary_surfaces if node.get("name") == target_name]
@@ -275,13 +141,10 @@ def prepare_landxml(path, output, terrains, alignment, profile_interval, section
             else:
                 external_root = read_tree(source)
                 copied = deepcopy(list(descendants(external_root, "Surface"))[candidates.index(name)])
-                source_ns = copied.tag.rsplit("}", 1)[0] + "}" if copied.tag.startswith("{") else ""
-                target_ns = root.tag.rsplit("}", 1)[0] + "}" if root.tag.startswith("{") else ""
+                adopt_namespace(copied, root)
                 for node in copied.iter():
                     if not isinstance(node.tag, str):
                         continue
-                    if (source_ns and node.tag.startswith(source_ns)) or (not source_ns and not node.tag.startswith("{")):
-                        node.tag = target_ns + local_name(node.tag)
                     for key, value in list(node.attrib.items()):
                         if local_name(key) in ("surfaceRef", "surfaceRefs", "surfBase", "surfCompare") and value == name:
                             node.set(key, target_name)
@@ -423,7 +286,7 @@ def prepare_landxml(path, output, terrains, alignment, profile_interval, section
             ET.register_namespace("", root.tag[1:].split("}")[0])
         with tempfile.NamedTemporaryFile(mode="wb", dir=os.path.dirname(os.path.abspath(output)), suffix=".xml", delete=False) as stream:
             temporary = stream.name
-            _write_tree(root, stream)
+            write_tree(root, stream)
         load_document(temporary)
         if feedback.isCanceled():
             raise RuntimeError("LandXML preparation cancelled.")

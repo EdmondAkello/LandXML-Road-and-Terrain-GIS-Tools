@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- Combine LandXML Files: joins files that share one reference frame (lots, main and side roads, road and drainage, survey
+  batches, split exports). Units, coordinate system, datums and axis order are checked first and any disagreement stops
+  the run; nothing is converted. Identical objects are kept once (1 mm and 1 arc-second separate "the same" from
+  "different"), objects that differ under one name wait for the user's choice in a decisions file, renamed objects keep
+  their references, and surfaces, alignments and section sets are never merged. Writes a report, a table with every
+  object of every file, and the combined file, which is reopened and checked before it is saved.
+
 ### Fixed
 - Plan Editor and Grading Editor: the DEM pickers use only the scoped layer-filter enum (the plugins.qgis.org Qt6 check
   flagged the Qt5 fallback, which QGIS 3.44 and later never used).

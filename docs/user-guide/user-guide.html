@@ -225,7 +225,7 @@ a { color: var(--accent); }
 <table>
   <thead><tr><th style="width:24%">Toolbox group</th><th>Tools</th></tr></thead>
   <tbody>
-    <tr><td>1. Inspect and prepare</td><td>Inspect LandXML · Prepare LandXML from Geometry and Terrains</td></tr>
+    <tr><td>1. Inspect and prepare</td><td>Inspect LandXML · Prepare LandXML from Geometry and Terrains · <a href="#combine">Combine LandXML Files</a></td></tr>
     <tr><td>2. Road design extraction</td><td>Extract LandXML Alignments to Lines · Extract LandXML Profiles · Create 3D Road Centerlines · Extract LandXML Cross-Sections · Create Alignment Station Points · Export Complete Road Design to GeoPackage</td></tr>
     <tr><td>3. Terrain conversion</td><td>LandXML TIN to GeoTIFF · <a href="#dem-to-tin">DEM to LandXML TIN</a></td></tr>
     <tr><td>4. Surface extraction</td><td>Extract TIN Surface Boundary · Extract LandXML Feature Lines · Extract LandXML Breaklines</td></tr>
@@ -363,6 +363,25 @@ a { color: var(--accent); }
 <p><b>Large-grid warning.</b> TIN to GeoTIFF, Complete Road Design and Surface Cut/Fill provide <b>Warn above grid size (million cells; 0 = disable)</b>, defaulting to 250 million cells. Larger grids log a warning with the cell count and minimum grid memory, then continue. Temporary arrays and surface comparisons need additional RAM. Increase the pixel size if memory is insufficient, or set the threshold to 0 to disable the warning.</p>
 <p><b>LandXML TIN to GeoTIFF</b> rasterizes one TIN surface by linear interpolation inside each triangle. Choose the surface, the pixel size and a NoData value outside the elevation range. Triangles flagged invisible (<code>i="1"</code>, written by Civil 3D for triangles hidden by a boundary) are left as NoData, so the raster follows the surface boundary instead of filling holes and outer concavities.</p>
 <p><b>Extract TIN Surface Boundary</b> writes the outer edges of the visible triangles as lines.</p>
+
+<h3 id="combine">Combine LandXML files</h3>
+<p><b>Combine LandXML Files</b> (Inspect and prepare) joins two or more files of one project into one: lots end to end, a main road and its side roads, a road and its drainage, survey batches, or one design split over several exports. Use <b>Prepare</b> instead when terrain has to be sampled onto an alignment; a prepared file can be combined like any other.</p>
+<p><b>First, one reference frame.</b> The LandXML version, horizontal and vertical units, other declared units, coordinate system, datums, grid or ground marking, axis order and extents are compared. Any disagreement stops the run, with a hint when it looks like Arc 1960 against WGS 84, neighbouring UTM zones, metres against feet, a local grid against a map grid, or exchanged axes. Nothing is converted, moved or swapped: correct the export and run again. State a unit that a file does not declare, and tick the confirmation for what LandXML cannot say. Files more than 100 m from all others need a second confirmation.</p>
+<p><b>Then, object by object.</b></p>
+<table>
+  <thead><tr><th style="width:34%">What two files hold</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td>The same object (point order and numbering do not matter)</td><td>Kept once</td></tr>
+    <tr><td>One name, different content</td><td>You decide: keep both, or keep the one from a named file. A difference within 1 mm and 1 arc-second is also asked, with a suggestion</td></tr>
+    <tr><td>The same alignment, other profiles or sections</td><td>They are attached to it. Two section sets are never mixed: choose one. With design profiles from several files, choose the one that governs; it is written first</td></tr>
+    <tr><td>The same pipe or structure name in two networks</td><td>The later one is renamed, because LandXML needs these names to be unique in a file</td></tr>
+    <tr><td>The same point number at another place</td><td>The later one is renamed and listed; the same number at the same place is kept once</td></tr>
+    <tr><td>Overlapping surfaces, alignments that meet</td><td>They stay separate. The report gives the level difference, or the gap and the bearing and station differences</td></tr>
+  </tbody>
+</table>
+<p>A renamed object is tagged with its file, such as <code>CL1 [Lot 2]</code>, and the references to it follow; the tag has no spaces (<code>CL1_[Lot_2]</code>) where a roadway lists the name, since such lists are separated by spaces. Coordinates are written exactly as they were read.</p>
+<p><b>Answering conflicts.</b> While a conflict has no answer nothing is combined. The run ends with a message, a report and a decisions file (JSON) beside the output. Open the decisions file in a text editor, write one of the listed <code>choices</code> as the <code>decision</code> of each conflict, for example <code>"decision": "keep both"</code>, choose the file as <b>Decisions file</b> and run again. Answers are tied to the content of the files: when a file changes, its conflicts are asked again. <b>Check only</b> writes the reports without combining and is a good first run.</p>
+<p><b>Records.</b> The report lists the input files with their SHA-256 checksums, every check, conflict, decision and note. The optional objects table (CSV) has one line for every object of every file, with what happened to it. The combined file names its sources in a comment. Terrain profiles and sections made by Prepare are kept only when the surface they were sampled from is in the combined file unchanged. Inputs are never modified. Import the combined file into your design software and check it there before relying on it.</p>
 
 <h3 id="dem-to-tin">DEM to LandXML TIN</h3>
 <p><b>DEM to LandXML TIN</b> (Terrain conversion) turns a DEM into a TIN surface in a LandXML file, for Civil 3D and for the tools here that read LandXML surfaces. The DEM must be in a projected CRS in metres or feet; levels are written in the CRS's length unit and the file declares that elevation unit. When the DEM does not declare its own elevation unit (Google GEM, FABDEM and ALOS GeoTIFFs do not), choose it: it is never assumed.</p>

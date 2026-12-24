@@ -11,9 +11,13 @@ from .compat import panel_context, panel_wrappers
 ADVANCED_EVERYWHERE = {"DX", "DY", "ROTATION", "SCALE"}
 
 
+# Confirmations and one-off answers hold for one set of files, so a dialog never fills them in again.
+NEVER_REMEMBERED = {"CONFIRM_MATCHING", "CONFIRM_EXTENTS", "DECISIONS", "CHECK_ONLY"}
+
+
 # The user guide ships inside the plugin; each tool's Help opens its section offline.
 GUIDE_SECTIONS = {
-    "inspect_landxml": "inspect", "prepare_landxml": "export", "landxml_complete_road_design": "complete",
+    "inspect_landxml": "inspect", "prepare_landxml": "export", "landxml_combine": "combine", "landxml_complete_road_design": "complete",
     "landxml_tin_to_geotiff": "terrain", "landxml_surface_boundary": "terrain", "landxml_alignments_to_vector": "alignments",
     "landxml_station_points": "alignments", "landxml_3d_centerlines": "alignments", "landxml_profiles_to_vector": "profiles",
     "landxml_cross_sections": "sections", "landxml_breaklines": "sections", "landxml_feature_lines": "sections",
@@ -98,7 +102,7 @@ class ProjectSettingsAlgorithm(QgsProcessingAlgorithm):
                 self._key = "processing/" + algorithm.name()
                 self._inputs = {
                     parameter.name(): parameter for parameter in algorithm.parameterDefinitions()
-                    if not parameter.isDestination() and parameter.name() != "CONFIRM_MATCHING"
+                    if not parameter.isDestination() and parameter.name() not in NEVER_REMEMBERED
                     and parameter.type() in ("file", "string", "number", "enum", "boolean", "crs")
                 }
                 super().__init__(algorithm, parent=parent)

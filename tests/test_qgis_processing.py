@@ -82,7 +82,7 @@ class QgisProcessingTests(unittest.TestCase):
         }
 
     def test_provider_registers_all_algorithms(self):
-        self.assertEqual(len(self.algorithms), 38)
+        self.assertEqual(len(self.algorithms), 39)
         self.assertIn("inspect_landxml", self.algorithms)
 
     def test_every_tool_opens_its_section_of_the_bundled_guide(self):

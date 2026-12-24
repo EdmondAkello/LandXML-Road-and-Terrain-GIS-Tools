@@ -38,6 +38,7 @@ python3 -m unittest -v tests/test_qgis_processing.py tests/test_prepare.py tests
 bandit -q -r . -x ./tests,./dist
 ```
 
+- `tests/test_combine.py` (Combine LandXML Files) also runs without QGIS; `tests/test_combine_tool.py` needs it.
 - Tests require NumPy and GDAL; Processing and GUI tests also require QGIS. Use the matching Python environment.
 - Bug reports should include QGIS, OS, plugin and exporting-software versions; the tool and parameters; expected and actual behavior; and the Processing log. Share only authorized sample files; use reduced or synthetic reproductions for confidential designs.
 - Feature requests should explain the design task, current limitation, desired behavior, and relevant standard or clause.
