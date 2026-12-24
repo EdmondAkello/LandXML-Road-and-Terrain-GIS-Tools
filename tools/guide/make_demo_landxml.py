@@ -7,10 +7,18 @@ Civil 3D speed stations, superelevation and corridor cross-sections with
 pavement layers and daylighted side slopes.
 
     python tools/guide/make_demo_landxml.py out/demo_road.xml
+
+The sample files in ``examples/`` are the same road in two files, as design and
+survey usually arrive: the road (alignment, profiles, cross-sections) and the
+existing ground on a coarser grid.
+
+    python tools/guide/make_demo_landxml.py --split examples/demo_road.xml examples/demo_terrain.xml
 """
 
 import math
 import sys
+
+SAMPLE_SPACING = 50.0              # metres between terrain points in the sample files
 
 X0, Y0 = 10000.0, 20000.0
 LANE, SHOULDER = 3.5, 1.5
@@ -270,7 +278,7 @@ def tin(dense, spacing=25.0, margin=250.0):
     return pnts, faces
 
 
-def main(path):
+def main(path, terrain_path=None):
     elements, dense = march()
     total = dense[-1][0]
     profile = design_profile(dense, total)
@@ -279,14 +287,18 @@ def main(path):
     pvis = []
     for i, (s, z, length) in enumerate(profile.pvis):
         pvis.append(f"<ParaCurve length=\"{length:.1f}\">{s:.3f} {z:.3f}</ParaCurve>" if length else f"<PVI>{s:.3f} {z:.3f}</PVI>")
-    pnts, faces = tin(dense)
-    xml = [
+    pnts, faces = tin(dense, SAMPLE_SPACING) if terrain_path else tin(dense)
+    head = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         "<!-- Synthetic demonstration road for the user guide: invented names, coordinates and terrain. -->",
         '<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2" date="2026-10-07" time="12:00:00">',
         '<Units><Metric linearUnit="meter" areaUnit="squareMeter" volumeUnit="cubicMeter" angularUnit="decimal degrees" directionUnit="decimal degrees"/></Units>',
         '<Application name="Autodesk Civil 3D" manufacturer="Autodesk, Inc." version="2026"/>',
+    ]
+    surfaces = [
         f'<Surfaces><Surface name="EG" desc="Synthetic existing ground"><Definition surfType="TIN"><Pnts>{"".join(pnts)}</Pnts><Faces>{"".join(faces)}</Faces></Definition></Surface></Surfaces>',
+    ]
+    road = [
         "<Alignments>",
         f'<Alignment name="Demo Road" staStart="0" length="{total:.4f}" desc="Synthetic road">',
         "<CoordGeom>" + "".join(coord_geom(elements)) + "</CoordGeom>",
@@ -300,12 +312,18 @@ def main(path):
         '<Feature name="SpeedStation" code="1" source="Autodesk Civil 3D"><Property label="station" value="1900"/><Property label="speed" value="60"/></Feature>',
         "</Alignment>",
         "</Alignments>",
-        "</LandXML>",
     ]
-    with open(path, "w", encoding="utf-8") as stream:
-        stream.write("\n".join(xml) + "\n")
+    write(path, head + ([] if terrain_path else surfaces) + road)
+    if terrain_path:
+        write(terrain_path, head + surfaces)
     print(f"{path}: {total:.1f} m, {len(elements)} elements, {len(pnts)} TIN points")
 
 
+def write(path, parts):
+    with open(path, "w", encoding="utf-8", newline="\n") as stream:
+        stream.write("\n".join(parts + ["</LandXML>"]) + "\n")
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    arguments = [a for a in sys.argv[1:] if a != "--split"]
+    main(*(arguments if "--split" in sys.argv else arguments[:1]))

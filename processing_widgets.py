@@ -3,10 +3,17 @@
 The parameter stays a plain string, so scripts, models and batch runs keep
 working; in the dialog it is an editable dropdown refreshed whenever the
 LandXML file parameter changes. Leaving it blank means "detect".
+
+QGIS up to 4.2 takes these widgets as Python ``WidgetWrapper`` classes named in
+the parameter's metadata. QGIS 4.4 removed that class: there the same widgets
+sit on ``QgsAbstractProcessingParameterWidgetWrapper`` and are found through a
+registered widget factory. ``make_widget``, ``setValue`` and ``value`` below are
+common to both.
 """
 
 from __future__ import annotations
 
+import importlib
 import os
 
 from qgis.core import QgsProcessingParameterString
@@ -18,42 +25,65 @@ try:  # The Processing plugin's GUI wrappers are absent in some headless runs.
 except ImportError:  # pragma: no cover - depends on the runtime
     WidgetWrapper = None
 
+NATIVE_WRAPPERS = False
+if WidgetWrapper is None:
+    try:
+        from qgis.core import Qgis
+        from qgis.gui import (QgsAbstractProcessingParameterWidgetWrapper, QgsGui,
+                              QgsProcessingParameterWidgetFactoryInterface)
+
+        NATIVE_WRAPPERS = Qgis.QGIS_VERSION_INT >= 40300          # processing.gui.wrappers is gone for good
+    except ImportError:
+        pass
+
+
+def _widget_metadata(widget_type, **options):
+    """The ``widget_wrapper`` metadata for one of WIDGET_CLASSES, or None when no dialog can show it."""
+    if NATIVE_WRAPPERS:
+        _register_widget_factories()
+        # QGIS keeps metadata as a QVariantMap: only set options are passed on
+        return {"widget_wrapper": {"widget_type": WIDGET_PREFIX + widget_type,
+                                   **{k: v for k, v in options.items() if v is not None}}}
+    if WidgetWrapper is not None:
+        return {"widget_wrapper": {"class": globals()[WIDGET_CLASSES[widget_type]], **options}}
+    return None
+
+
+WIDGET_PREFIX = "landxml_"
+WIDGET_CLASSES = {"name": "LandXMLNameWidgetWrapper", "names": "LandXMLNamesWidgetWrapper",
+                  "surfaces": "SurfaceStylesWidgetWrapper", "style": "StyleWidgetWrapper"}
+
+
+def _with_widget(parameter, widget_type, **options):
+    metadata = _widget_metadata(widget_type, **options)
+    if metadata is not None:
+        parameter.setMetadata(metadata)
+    return parameter
+
 
 def name_param(name, description, kind, default="", optional=True, file_param="INPUT", fallback_file_param=None):
     parameter = QgsProcessingParameterString(name, description, defaultValue=default, optional=optional)
-    if WidgetWrapper is not None:
-        parameter.setMetadata(
-            {"widget_wrapper": {"class": LandXMLNameWidgetWrapper, "kind": kind, "file_param": file_param,
-                                "fallback_file_param": fallback_file_param}}
-        )
-    return parameter
+    return _with_widget(parameter, "name", kind=kind, file_param=file_param, fallback_file_param=fallback_file_param)
 
 
 def names_param(name, description, kind, separator=";", file_param="INPUT", layers_param=None):
     """Several names from the LandXML file (and the layers chosen in ``layers_param``), joined by
     ``separator``: a text field with a picker."""
     parameter = QgsProcessingParameterString(name, description, defaultValue="", optional=True)
-    if WidgetWrapper is not None:
-        parameter.setMetadata({"widget_wrapper": {"class": LandXMLNamesWidgetWrapper, "kind": kind,
-                                                  "file_param": file_param, "separator": separator,
-                                                  "layers_param": layers_param}})
-    return parameter
+    return _with_widget(parameter, "names", kind=kind, file_param=file_param, separator=separator,
+                        layers_param=layers_param)
 
 
 def surfaces_param(name, description, file_param="INPUT"):
     """'EG = plain #cfd8c4; FG = depth over EG': a text field with a table editor (surface, style, drawn over)."""
     parameter = QgsProcessingParameterString(name, description, defaultValue="", optional=True)
-    if WidgetWrapper is not None:
-        parameter.setMetadata({"widget_wrapper": {"class": SurfaceStylesWidgetWrapper, "file_param": file_param}})
-    return parameter
+    return _with_widget(parameter, "surfaces", file_param=file_param)
 
 
 def style_param(name, description, default="", optional=False, attribute=None):
     """A surface style: an editable list of built-in styles and the user's saved ones."""
     parameter = QgsProcessingParameterString(name, description, defaultValue=default, optional=optional)
-    if WidgetWrapper is not None:
-        parameter.setMetadata({"widget_wrapper": {"class": StyleWidgetWrapper, "attribute": attribute}})
-    return parameter
+    return _with_widget(parameter, "style", attribute=attribute)
 
 
 BUILT_IN_STYLES = [
@@ -118,11 +148,57 @@ def names_for(path, kind):
         return []
 
 
-if WidgetWrapper is not None:
+if NATIVE_WRAPPERS:
+    class _Wrapper(QgsAbstractProcessingParameterWidgetWrapper):
+        """QGIS 4.4: the pickers' interface on the native wrapper."""
+
+        def createWidget(self):
+            options = dict(self.parameterDefinition().metadata().get("widget_wrapper") or {})
+            options.pop("widget_type", None)
+            self.widget = self.make_widget(**options)
+            return self.widget
+
+        def setWidgetValue(self, value, _context):
+            self.setValue(value)
+
+        def widgetValue(self):
+            return self.value()
+
+    class _WidgetFactory(QgsProcessingParameterWidgetFactoryInterface):
+        """Finds the picker class by name when a dialog opens, so it survives a plugin reload."""
+
+        def __init__(self, widget_type, module):
+            super().__init__()
+            self._type, self._module = widget_type, module
+
+        def parameterType(self):
+            return WIDGET_PREFIX + self._type
+
+        def createWidgetWrapper(self, parameter, mode):
+            module = importlib.import_module(self._module)
+            return getattr(module, module.WIDGET_CLASSES[self._type])(parameter, mode)
+
+    def _register_widget_factories():
+        """Once per QGIS session; QGIS refuses a second factory of the same type, which is harmless."""
+        global _registered
+        if not _registered:
+            for widget_type in WIDGET_CLASSES:
+                QgsGui.processingGuiRegistry().addParameterWidgetFactory(_WidgetFactory(widget_type, __name__))
+            _registered = True
+
+    _registered = False
+elif WidgetWrapper is not None:
+    class _Wrapper(WidgetWrapper):
+        """QGIS 3.44 to 4.2: Processing's own Python wrapper."""
+
+        def createWidget(self, **options):
+            return self.make_widget(**options)
+
+if NATIVE_WRAPPERS or WidgetWrapper is not None:
     from qgis.PyQt.QtWidgets import QComboBox
 
-    class LandXMLNameWidgetWrapper(WidgetWrapper):
-        def createWidget(self, kind="surfaces", file_param="INPUT", fallback_file_param=None, **_kwargs):
+    class LandXMLNameWidgetWrapper(_Wrapper):
+        def make_widget(self, kind="surfaces", file_param="INPUT", fallback_file_param=None, **_kwargs):
             self._kind = kind
             self._file_param = file_param
             self._fallback_file_param = fallback_file_param
@@ -196,7 +272,7 @@ if WidgetWrapper is not None:
                 return value
         return ""
 
-    class _FileAware(WidgetWrapper):
+    class _FileAware(_Wrapper):
         """Keeps track of the LandXML file parameter so pickers list its names."""
 
         def postInitialize(self, wrappers):
@@ -250,7 +326,7 @@ if WidgetWrapper is not None:
     class LandXMLNamesWidgetWrapper(_FileAware):
         """A text field (names joined by the separator) with a checklist of the file's names."""
 
-        def createWidget(self, kind="alignments", file_param="INPUT", separator=";", layers_param=None, **_kwargs):
+        def make_widget(self, kind="alignments", file_param="INPUT", separator=";", layers_param=None, **_kwargs):
             self._kind, self._file_param, self._separator = kind, file_param, separator
             self._layers_param = layers_param
             widget = self._line_with_button("…", "Choose from the LandXML file", self.choose)
@@ -294,10 +370,10 @@ if WidgetWrapper is not None:
         combo.activated.connect(lambda index: combo.setEditText(combo.itemData(index) or ""))
         return combo
 
-    class StyleWidgetWrapper(WidgetWrapper):
+    class StyleWidgetWrapper(_Wrapper):
         """An editable list of built-in and saved styles, with buttons to save or remove the user's own."""
 
-        def createWidget(self, attribute=None, **_kwargs):
+        def make_widget(self, attribute=None, **_kwargs):
             box = QWidget()
             row = QHBoxLayout(box)
             row.setContentsMargins(0, 0, 0, 0)
@@ -355,7 +431,7 @@ if WidgetWrapper is not None:
     class SurfaceStylesWidgetWrapper(_FileAware):
         """'Name = style over EG; ...' with a table editor listing the file's surfaces and the styles."""
 
-        def createWidget(self, file_param="INPUT", **_kwargs):
+        def make_widget(self, file_param="INPUT", **_kwargs):
             self._file_param = file_param
             widget = self._line_with_button("Edit…", "Choose surfaces, their styles and which surface each is drawn over",
                                             self.edit)

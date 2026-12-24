@@ -12,6 +12,7 @@ from qgis.core import (
     QgsGeometry,
     QgsPointXY,
     QgsProcessing,
+    QgsProcessingContext,
     QgsProcessingException,
     QgsProcessingOutputFile,
     QgsProcessingParameterBoolean,
@@ -537,11 +538,12 @@ class Scene3DAlgorithm(ProjectSettingsAlgorithm):
             edit.setToolTip("Edit the typed road structures (culverts, bridges, piers) in a table.")
 
             def open_table():
+                from .compat import panel_context
                 from .structures_dialog import edit_structures
                 wrapper = wrappers["SYN_STRUCTURES"]
                 new = edit_structures(dialog, str(wrapper.parameterValue() or ""))
                 if new is not None:
-                    wrapper.setParameterValue(new, panel.processing_context)
+                    wrapper.setParameterValue(new, panel_context(panel) or QgsProcessingContext())
 
             edit.clicked.connect(lambda _checked=False: open_table())
             buttons.addStretch(1)

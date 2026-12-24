@@ -26,7 +26,7 @@ jobs:
       - name: Viewer unit regressions
         run: node --test tests/test_viewer_units.cjs
       - name: Run tests
-        run: python3 -m unittest -v tests/test_landxml.py tests/test_earthworks.py tests/test_criteria_tables.py tests/test_grading.py tests/test_vegetation.py tests/test_water.py tests/test_scene_viewer.py tests/test_setup_summary.py tests/test_writer.py tests/test_profile_design.py tests/test_design_shapes.py tests/test_dem_tin.py
+        run: python3 -m unittest -v tests/test_landxml.py tests/test_earthworks.py tests/test_criteria_tables.py tests/test_grading.py tests/test_vegetation.py tests/test_water.py tests/test_scene_viewer.py tests/test_setup_summary.py tests/test_writer.py tests/test_profile_design.py tests/test_design_shapes.py tests/test_dem_tin.py tests/test_examples.py
 
   qgis-tests:
     name: QGIS runtime tests (${{ matrix.image }})
@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [3.44.15-trixie, 4.2.3-trixie]
+        image: [3.44.15-trixie, 4.2.3-trixie, 4.4.0-trixie]
     container: qgis/qgis:${{ matrix.image }}
     env:
       QT_QPA_PLATFORM: offscreen
@@ -51,6 +51,17 @@ jobs:
         run: python3 -c "from qgis.core import Qgis; print(Qgis.QGIS_VERSION)"
       - name: Run all tests with QGIS
         run: python3 -m unittest discover -s tests -t . -v
+
+  citation:
+    name: CITATION.cff is valid
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install cffconvert==2.0.0
+      - run: cffconvert --validate -i CITATION.cff
 
   bandit:
     name: Bandit security scan

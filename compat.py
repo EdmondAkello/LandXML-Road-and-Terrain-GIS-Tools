@@ -1,4 +1,4 @@
-"""Small Qt/QGIS compatibility surface shared by QGIS 3.44 and 4.2."""
+"""Small Qt/QGIS compatibility surface shared by QGIS 3.44, 4.2 and 4.4."""
 
 from qgis.PyQt.QtCore import QMetaType
 
@@ -14,6 +14,14 @@ def panel_wrappers(panel):
     if isinstance(wrappers, dict):
         return wrappers
     return {wrapper.parameterDefinition().name(): wrapper for wrapper in wrappers}      # QGIS 4.4: a list
+
+
+def panel_context(panel):
+    """The Processing context of a dialog panel: an attribute up to QGIS 4.2, a method in 4.4; None when it has neither."""
+    context = getattr(panel, "processing_context", None)
+    if context is None and hasattr(panel, "processingContext"):
+        context = panel.processingContext()
+    return context
 
 
 def mark_advanced_definition(definition):
