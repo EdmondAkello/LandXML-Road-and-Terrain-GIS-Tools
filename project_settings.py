@@ -4,7 +4,7 @@ import json
 
 from qgis.core import QgsProcessingAlgorithm, QgsProject, QgsVariantUtils
 
-from .compat import panel_wrappers
+from .compat import panel_context, panel_wrappers
 
 
 # Rarely changed coordinate adjustments sit in the dialog's Advanced section in every tool.
@@ -137,9 +137,7 @@ class ProjectSettingsAlgorithm(QgsProcessingAlgorithm):
                 if not successful or not self._project_active or (self.feedback and self.feedback.isCanceled()):
                     return
                 widget = self.mainWidget()
-                context = getattr(widget, "processing_context", None)      # QGIS 3.x
-                if context is None and hasattr(widget, "processingContext"):
-                    context = widget.processingContext()                     # QGIS 4.4 renamed it
+                context = panel_context(widget)
                 if context is None:
                     from qgis.core import QgsProcessingContext
 

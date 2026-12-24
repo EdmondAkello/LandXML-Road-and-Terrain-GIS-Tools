@@ -5,6 +5,18 @@
 ### Fixed
 - Plan Editor and Grading Editor: the DEM pickers use only the scoped layer-filter enum (the plugins.qgis.org Qt6 check
   flagged the Qt5 fallback, which QGIS 3.44 and later never used).
+- QGIS 4.4: the pickers in the tool dialogs (names read from the LandXML file, surface styles) had silently become plain
+  text boxes, because QGIS 4.4 removed the Python widget class they were built on. They now use its native widget
+  wrappers; QGIS 3.44 and 4.2 are unchanged. The structures table of Export 3D Scene also writes back again on 4.4.
+
+### Added
+- `examples/`: a small synthetic road (`demo_road.xml`) and its ground (`demo_terrain.xml`), with steps to follow and the
+  results to expect. `tools/guide/make_demo_landxml.py --split` makes them.
+
+### Tests
+- CI runs the full suite on QGIS 4.4.0 as well as 3.44.15 and 4.2.3, and validates `CITATION.cff`.
+- `tests/test_examples.py` checks the sample files and the results stated for them; a widget test checks that every
+  name parameter gets its picker.
 
 ### Documentation
 - README: a cover image, badges, install, and a picture overview of roads, site grading and 3D scenes with design

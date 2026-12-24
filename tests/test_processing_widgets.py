@@ -39,12 +39,44 @@ class WidgetRefreshTests(unittest.TestCase):
             dialog.setParameters({"INPUT": runtime.CORRIDOR, "ALIGNMENT": "Synthetic Road"})
             wrapper = panel_wrappers(dialog.mainWidget())["ALIGNMENT"]
             wrapper.refresh()
-            dialog.mainWidget().layerRegistryChanged([])
+            if hasattr(dialog.mainWidget(), "layerRegistryChanged"):      # Python panels, up to QGIS 4.2
+                dialog.mainWidget().layerRegistryChanged([])
             self.assertEqual(wrapper.value(), "Synthetic Road")
             self.assertGreaterEqual(wrapper.widget.findText("Synthetic Road"), 0)
         finally:
             dialog.close()
             dialog.deleteLater()
+
+    def test_every_name_parameter_gets_its_picker(self):
+        """On QGIS 4.4 a missing widget class falls back to a plain text box without any message."""
+        try:
+            from processing.gui.AlgorithmDialog import AlgorithmDialog  # QGIS 3
+        except ImportError:  # QGIS 4
+            from processing.gui.algorithm_widget import AlgorithmWidget as AlgorithmDialog
+        from landxml_plugin import processing_widgets
+        from landxml_plugin.prepare_algorithm import PrepareLandXMLAlgorithm
+        from landxml_plugin.scene_algorithm import Scene3DAlgorithm
+
+        picker = {"name": "LandXMLNameWidgetWrapper", "names": "LandXMLNamesWidgetWrapper",
+                  "surfaces": "SurfaceStylesWidgetWrapper", "style": "StyleWidgetWrapper"}
+        self.assertEqual(processing_widgets.WIDGET_CLASSES, picker)
+        expected = {PrepareLandXMLAlgorithm: {"ALIGNMENT": "name", "EXISTING_SURFACE": "name", "PROPOSED_SURFACE": "name"},
+                    Scene3DAlgorithm: {"SYNTHETIC": "names", "SURFACES": "surfaces", "RASTER_STYLE": "style"}}
+        for algorithm_class, parameters in expected.items():
+            algorithm = algorithm_class()
+            algorithm.initAlgorithm()
+            dialog = AlgorithmDialog(algorithm)
+            try:
+                wrappers = panel_wrappers(dialog.mainWidget())
+                for name, kind in parameters.items():
+                    self.assertEqual(type(wrappers[name]).__name__, picker[kind], name)
+                if algorithm_class is PrepareLandXMLAlgorithm:       # choosing the file fills the list
+                    dialog.setParameters({"INPUT": runtime.CORRIDOR})
+                    combo = wrappers["ALIGNMENT"].widget
+                    self.assertGreaterEqual(combo.findText("Synthetic Road"), 0)
+            finally:
+                dialog.close()
+                dialog.deleteLater()
 
     def test_scene_dialog_pickers_styles_and_saved_styles(self):
         try:
